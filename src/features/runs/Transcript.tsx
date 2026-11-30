@@ -12,6 +12,8 @@ interface Block {
 
 interface SdkMessage {
   type: string
+  /** 'you': what the person wrote to the agent */
+  sprocket?: string
   subtype?: string
   message?: { content?: Block[] | string }
   result?: string
@@ -43,8 +45,13 @@ export function Transcript({ jobId, live }: { jobId: string; live: boolean }) {
   const messages = (data ?? []) as SdkMessage[]
   if (messages.length === 0) return <p className="text-sm text-muted-foreground">Nothing yet.</p>
 
-  const rows: { key: string; kind: 'text' | 'tool' | 'result' | 'meta'; text: string; error?: boolean }[] = []
+  const rows: { key: string; kind: 'text' | 'tool' | 'result' | 'meta' | 'you'; text: string; error?: boolean }[] = []
   messages.forEach((m, i) => {
+    if (m.sprocket === 'you') {
+      const c = m.message?.content
+      rows.push({ key: `${i}`, kind: 'you', text: typeof c === 'string' ? c : (c ?? []).map((b) => b.text ?? '').join(' ') })
+      return
+    }
     if (m.type === 'system' && m.subtype === 'init') rows.push({ key: `${i}`, kind: 'meta', text: `Session started · ${m.model ?? ''}` })
     const content = Array.isArray(m.message?.content) ? m.message.content : []
     content.forEach((b, j) => {
@@ -73,6 +80,12 @@ export function Transcript({ jobId, live }: { jobId: string; live: boolean }) {
             </pre>
           )}
           {r.kind === 'meta' && <p className="text-xs text-muted-foreground">{r.text}</p>}
+          {r.kind === 'you' && (
+            <p className="ml-8 rounded-lg border border-ct-border bg-ct-subtle px-2.5 py-1.5 whitespace-pre-wrap">
+              <span className="mr-1.5 text-xs font-semibold text-ct-text-3">You</span>
+              {r.text}
+            </p>
+          )}
         </li>
       ))}
     </ol>

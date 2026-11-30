@@ -13,6 +13,7 @@ mod findings;
 mod pull_request;
 mod team;
 mod steps;
+mod talk;
 pub mod triggers;
 mod views;
 #[cfg(test)]
@@ -357,6 +358,12 @@ impl Engine {
             }
             steps::retry(conn, &run, &job, out)
         })
+    }
+
+    /// A message from you to the agent of a step: read at its next turn while it works, or a chat on its session
+    /// once it has ended. The run never waits for it.
+    pub fn say_to_job(&self, job_id: &str, text: &str) -> Result<()> {
+        self.change(|conn, out| talk::say(conn, job_id, text, out))
     }
 
     pub fn on_host(&self, event: HostEvent) {

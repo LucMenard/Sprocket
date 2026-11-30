@@ -1,5 +1,5 @@
 name: Build a feature
-description: Design it, get your approval, build it with a draft PR, review it for bugs and security, and fix what blocks.
+description: Design it, get your approval, build it, review it for bugs and security, fix what blocks, then open a PR, link it on the ticket and move the ticket to In Review.
 offerInTracket: true
 maxParallelRuns: 2
 steps:
@@ -13,7 +13,7 @@ steps:
 - id: build
   agent: builder
   input: steps.design.output
-  instructions: Implement the design, add tests for it, run the tests, push a branch named after the ticket and open a draft PR. Give the PR's link.
+  instructions: Implement the design, add tests for it and run the tests. Commit the work on a new branch named after the ticket; do not push it or open a PR yet. Give the branch's name and what you changed.
 - id: review
   branches:
   - - id: code_review
@@ -35,16 +35,22 @@ steps:
       Code review: {{ steps.code_review.output.findings }}
 
       Security review: {{ steps.security_review.output.findings }}
-    instructions: Fix the blocking findings of these reviews, run the tests, and push the fix to the PR's branch.
-- id: report
+    instructions: Fix the blocking findings of these reviews, run the tests, and commit the fix on the same branch.
+- id: pr
+  agent: builder
+  input: |
+    Build: {{ steps.build.output }}
+
+    Fixes: {{ steps.fix.output }}
+  instructions: Commit anything still uncommitted on the ticket's branch, push the branch and open a pull request against the main branch (not a draft). Title it with the ticket key and what it does; describe the change in the body. Give the PR's URL.
+  output: { url: text }
+- id: link
   agent: notifier
   action:
     do: comment
-    text: |
-      {{ steps.build.output }}
-
-      Code review: {{ steps.code_review.output.findings }}
-
-      Security review: {{ steps.security_review.output.findings }}
-
-      Fixes: {{ steps.fix.output }}
+    text: "Pull request: {{ steps.pr.output.url }}"
+- id: in_review
+  agent: notifier
+  action:
+    do: status
+    to: In Review

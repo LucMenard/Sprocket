@@ -54,6 +54,12 @@ export function describe(what: string, detail: string | null): string {
       return `Team stopped at a limit: ${d}`
     case 'team.resumed':
       return `Team goes on: ${d}`
+    case 'talk.said':
+      return `You: ${d}`
+    case 'talk.answered':
+      return 'The agent answered you'
+    case 'talk.failed':
+      return `Couldn't talk to the agent: ${d}`
     case 'colleague.asked':
       return `Asked ${d}`
     case 'colleague.answered':
