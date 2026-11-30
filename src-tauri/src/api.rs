@@ -196,6 +196,11 @@ struct NewNote {
     by: Option<String>,
 }
 
+/// A run's findings, also in the run itself: for a caller that only wants them.
+async fn run_findings(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
+    respond(ctx.engine.findings(&id).map(|findings| json!({ "findings": findings })))
+}
+
 async fn post_note(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(n): Json<NewNote>) -> Response {
     let by = n.by.unwrap_or_else(|| "Tracket".into());
     match ctx.engine.post_note(&id, &by, &n.body, n.to.as_deref()) {
@@ -229,6 +234,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/runs/{id}/show", post(show_run))
         .route("/v1/runs/{id}/cancel", post(cancel))
         .route("/v1/runs/{id}/notes", post(post_note))
+        .route("/v1/runs/{id}/findings", get(run_findings))
         .route("/v1/jobs/{id}/retry", post(retry))
         .route("/v1/approvals/{id}", post(decide))
         .layer(middleware::from_fn_with_state(ctx.clone(), require_token))

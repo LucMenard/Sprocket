@@ -124,6 +124,8 @@ export interface WorkflowStep {
   onReject: string | null
   /** An agent step's JSON output fields; none: it answers in text */
   output: { name: string; type: OutputType }[]
+  /** An agent step that reports each problem it finds with report_finding (a review) */
+  findings?: boolean
   action: StepAction | null
   if: string | null
   then: WorkflowStep[]
@@ -232,6 +234,24 @@ export interface Ticket {
   url: string
 }
 
+/** One problem a reviewing step reported (`findings: true`) */
+export interface Finding {
+  id: number
+  severity: 'high' | 'medium' | 'low'
+  title: string
+  /** A path in the run's folder; none for the change as a whole */
+  file: string | null
+  line: number | null
+  endLine: number | null
+  body: string
+  suggestion: string | null
+  /** The agent types that found it, first finder first */
+  foundBy: string[]
+  jobIds: string[]
+  headSha: string | null
+  at: string
+}
+
 /** A GitHub pull request a run works on, instead of a ticket (started by PR Reviewer) */
 export interface PullRequest {
   /** `owner/name` */
@@ -332,6 +352,10 @@ export interface Run {
   board: boolean
   /** The board, oldest first */
   notes: Note[]
+  /** What its reviewing steps reported, the same reports merged: in one run's view, empty in lists of runs */
+  findings: Finding[]
+  /** How many findings it has, in every view */
+  findingCount: number
   jobs: Job[]
   /** Pending only */
   approvals: Approval[]
@@ -376,6 +400,7 @@ export const api = {
   apiToken: () => call<string>('api_token'),
   openDataDir: () => call<void>('open_data_dir'),
   runs: (ticket?: string) => call<Run[]>('list_runs', { ticket: ticket ?? null }),
+  runFindings: (runId: string) => call<Finding[]>('run_findings', { runId }),
   startRun: (request: StartRunRequest) => call<Run>('start_run', { request }),
   decide: (id: string, approve: boolean, reason?: string) =>
     call<void>('decide_approval', { id, approve, reason: reason || null }),

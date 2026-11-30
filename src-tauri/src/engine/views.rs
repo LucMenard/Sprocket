@@ -121,6 +121,10 @@ pub struct RunView {
     pub approvals: Vec<ApprovalView>,
     /// The run's board, oldest first
     pub notes: Vec<super::board::NoteView>,
+    /// What its reviewing steps reported, the same reports merged: in one run's view, not in lists of runs
+    pub findings: Vec<super::FindingView>,
+    /// How many findings it has, in every view
+    pub finding_count: usize,
     pub cost_usd: f64,
     /// For a run launched by another run's step: that run
     pub parent_run: Option<String>,
@@ -150,6 +154,8 @@ fn run_from_row(r: &Row) -> rusqlite::Result<RunView> {
         jobs: Vec::new(),
         approvals: Vec::new(),
         notes: Vec::new(),
+        findings: Vec::new(),
+        finding_count: 0,
         cost_usd: 0.0,
         parent_run: r.get(14)?,
     })
@@ -194,6 +200,7 @@ fn fill(conn: &Connection, run: &mut RunView) -> Result<()> {
     }
     run.cost_usd = run.jobs.iter().filter_map(|j| j.cost_usd).sum();
     run.notes = super::board::notes(conn, &run.id, None)?;
+    run.finding_count = super::findings::count(conn, &run.id)?;
 
     let mut approvals = conn.prepare(
         "SELECT id, kind, job_id, summary, tool_name, input, created_at FROM approvals
@@ -319,6 +326,7 @@ pub fn run(conn: &Connection, run_id: &str) -> Result<RunView> {
         .optional()?
         .ok_or_else(|| AppError::new("notFound", "No such run"))?;
     fill(conn, &mut run)?;
+    run.findings = super::findings::list(conn, &run.id)?;
     Ok(run)
 }
 

@@ -16,9 +16,10 @@ pub const EXAMPLE: (&str, &str) = ("fix-a-bug.yaml", include_str!("../../workflo
 /// The workflow Tracket's "Ask an agent" uses, also written into an empty folder.
 pub const ASK_EXAMPLE: (&str, &str) = ("ask-an-agent.yaml", include_str!("../../workflows/ask-an-agent.yaml"));
 /// More examples for an empty folder, built on the shared example agents.
-const MORE_EXAMPLES: [(&str, &str); 3] = [
+const MORE_EXAMPLES: [(&str, &str); 4] = [
     ("build-a-feature.yaml", include_str!("../../workflows/build-a-feature.yaml")),
     ("review-a-change.yaml", include_str!("../../workflows/review-a-change.yaml")),
+    ("review-a-pull-request.yaml", include_str!("../../workflows/review-a-pull-request.yaml")),
     ("design-a-feature.yaml", include_str!("../../workflows/design-a-feature.yaml")),
 ];
 
@@ -312,6 +313,9 @@ pub struct FileStep {
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<BTreeMap<String, OutputType>>,
+    /// An agent step that reports each problem it finds with `report_finding` (a review)
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub findings: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_reject: Option<String>,
 }
@@ -430,6 +434,9 @@ pub struct Step {
     /// The fields of an agent step's JSON output; none for a text answer
     #[serde(default)]
     pub output: Vec<OutputField>,
+    /// An agent step that reports each problem it finds with `report_finding`
+    #[serde(default)]
+    pub findings: bool,
     #[serde(default)]
     pub action: Option<Action>,
     #[serde(default, rename = "if")]
@@ -509,6 +516,7 @@ impl Step {
                 if !self.output.is_empty() {
                     f.output = Some(self.output.iter().map(|o| (o.name.trim().to_string(), o.kind)).collect());
                 }
+                f.findings = self.findings;
             }
             StepKind::Approval => {
                 f.approval = Some(FileApproval { summary: text(&self.input) });
@@ -814,6 +822,7 @@ impl Checker<'_> {
             ("instructions", s.instructions.is_some() && kind != StepKind::Agent),
             ("input", s.input.is_some() && !matches!(kind, StepKind::Agent | StepKind::Launch)),
             ("output", s.output.is_some() && kind != StepKind::Agent),
+            ("findings", s.findings && kind != StepKind::Agent),
             ("onReject", s.on_reject.is_some() && kind != StepKind::Approval),
             ("then", s.then.is_some() && kind != StepKind::Condition),
             ("else", s.otherwise.is_some() && kind != StepKind::Condition),
@@ -840,6 +849,7 @@ impl Checker<'_> {
             input: s.input.clone(),
             on_reject: s.on_reject.clone(),
             output: Vec::new(),
+            findings: s.findings,
             action: None,
             condition: s.condition.clone(),
             then: Vec::new(),
@@ -1203,7 +1213,7 @@ mod tests {
         let tempdir = tempfile::tempdir().unwrap();
         let list = load_all(&tempdir.path().join("workflows")).unwrap();
         assert!(list.problems.is_empty(), "{:?}", list.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
-        assert_eq!(list.workflows.len(), 5);
+        assert_eq!(list.workflows.len(), 6);
     }
 
     #[test]
@@ -1446,13 +1456,13 @@ board: false").contains("board"));
         let folder = dir.path().join("workflows");
         let first = load_all(&folder).unwrap();
         let ids: Vec<_> = first.workflows.iter().map(|w| w.id.as_str()).collect();
-        assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change"]);
+        assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change", "review-a-pull-request"]);
         assert!(first.workflows[0].for_requests);
         assert!(dir.path().join("agents").join("planner.yaml").exists());
 
         std::fs::write(folder.join("broken.yaml"), "name: [").unwrap();
         let second = load_all(&folder).unwrap();
-        assert_eq!((second.workflows.len(), second.problems.len()), (5, 1));
+        assert_eq!((second.workflows.len(), second.problems.len()), (6, 1));
         assert!(second.problems[0].file.ends_with("broken.yaml"));
     }
 

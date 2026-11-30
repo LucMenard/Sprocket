@@ -332,6 +332,13 @@ export function WorkflowInspector({
               <Field label="Extra instructions for this step" htmlFor="n-instr" help={<>Use {'{{ … }}'} to put in what it can read.</>}>
                 <textarea id="n-instr" rows={5} className="ct-input h-auto py-2.5 leading-normal" value={step.instructions ?? ''} onChange={(e) => set({ instructions: e.target.value })} />
               </Field>
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input type="checkbox" className="mt-0.5 size-4" checked={step.findings ?? false} onChange={(e) => set({ findings: e.target.checked })} />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-medium">Reports findings</span>
+                  <span className="text-xs text-ct-text-3">A review: the agent reports each problem with report_finding, on the line it is about</span>
+                </span>
+              </label>
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-1.5 ct-label">Output</legend>
                 <div role="group" aria-label="Output" className="flex gap-1.5">

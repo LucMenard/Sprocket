@@ -9,6 +9,7 @@
 
 mod board;
 mod colleagues;
+mod findings;
 mod pull_request;
 mod team;
 mod steps;
@@ -28,6 +29,7 @@ use crate::host::protocol::{Behavior, CoreMessage, HostMessage};
 use crate::workflow::{self, Workflow};
 use steps::{load_run, Ended, Out};
 pub use board::NoteView;
+pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
@@ -377,6 +379,13 @@ impl Engine {
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         views::runs(&conn, views::RunsOf::from(ticket))
+    }
+
+    /// A run's findings, the same reports merged (see `findings::list`).
+    pub fn findings(&self, run_id: &str) -> Result<Vec<FindingView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        steps::load_run(&conn, run_id)?;
+        findings::list(&conn, run_id)
     }
 
     /// A pull request's runs (`owner/name#412`), newest first.

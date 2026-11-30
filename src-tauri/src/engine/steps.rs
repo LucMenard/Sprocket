@@ -384,6 +384,8 @@ pub fn agent_spec(run: &RunRow, agent_id: &str) -> Result<AgentSpec> {
         read_only: false,
         team: None,
         allow_bash: a.allow_bash.clone(),
+        // Set by the step that starts it (`findings: true`)
+        findings: false,
         // Nor do its `.claude/` settings, hooks and CLAUDE.md load
         user_settings_only: on_pr,
     })
@@ -459,6 +461,16 @@ fn compose_prompt(conn: &Connection, run: &RunRow, step: &Step, scope: &str, fee
              earlier steps and people leave remarks there, and why a result was rejected.\n"
         });
     }
+    if step.findings {
+        prompt.push_str(
+            "Report each problem you find with report_finding, as you find it: its severity (high: it breaks something or \
+             is a security hole; medium: it should be fixed before merging; low: worth a look), a short title, the file and \
+             line it is about (leave them out for the change as a whole), what goes wrong and in which situation, and the \
+             code that should replace those lines when you have it. Report each problem once, and only what you can tie \
+             to a concrete failure. Your final message is a short summary of the review: name the high and medium \
+             findings by their titles, and don't repeat their details.\n",
+        );
+    }
     if let Some(instructions) = &step.instructions {
         prompt.push_str(&format!("\n{}\n", render(conn, run, scope, instructions)));
     }
@@ -512,7 +524,8 @@ fn start_step(conn: &Connection, run: &RunRow, step: &Step, scope: &str, feedbac
     if on_ticket && !run.has_ticket() {
         return fail_job(conn, &run.id, &job_id, "This run has no Jira ticket to comment on or move");
     }
-    let agent = agent_spec(run, step.agent.as_deref().unwrap_or_default())?;
+    let mut agent = agent_spec(run, step.agent.as_deref().unwrap_or_default())?;
+    agent.findings = step.findings;
     let cwd = run.folder.clone();
     let output_schema = step.output_schema();
     activity(conn, &run.id, Some(&job_id), if session.is_some() { "job.resumed" } else { "job.started" }, &name)?;
@@ -1232,6 +1245,9 @@ pub fn retry(conn: &Connection, run: &RunRow, job: &Job, out: &mut Out) -> Resul
         }
         if matches!(j.kind.as_str(), "agent" | "action" | "approval") {
             start_step(conn, run, place.step, &j.scope, None, j.session.clone(), out)?;
+            if j.session.is_some() {
+                super::findings::carry_over(conn, &run.id, j)?;
+            }
         }
     }
     drive(conn, &run.id, out)
@@ -1339,6 +1355,9 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
         }
         HostMessage::BoardRead { request_id, job_id, since } => {
             super::board::on_read(conn, request_id, &job_id, since, out)?;
+        }
+        HostMessage::FindingReport { request_id, job_id, finding } => {
+            super::findings::on_report(conn, request_id, &job_id, finding, out)?;
         }
         HostMessage::BoardWait { request_id, job_id } => {
             super::board::on_wait(conn, request_id, &job_id, out)?;

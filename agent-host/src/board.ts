@@ -1,10 +1,10 @@
 // Sprocket's own tools for an agent, served by an in-process MCP server named `sprocket`: the run's board
-// (read_notes, post_note) and asking another agent type (ask_agent). The core owns all of it: every call is a
+// (read_notes, post_note), asking another agent type (ask_agent) and reporting findings (report_finding). The core owns all of it: every call is a
 // request to it, answered by a board.answer or colleague.answer line.
 import { randomUUID } from 'node:crypto'
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import type { AgentSpec, HostMessage } from './protocol.ts'
+import type { AgentSpec, Finding, HostMessage } from './protocol.ts'
 
 /** The server's name, as tools show it: `mcp__sprocket__post_note` */
 export const BOARD_SERVER = 'sprocket'
@@ -26,7 +26,8 @@ export class BoardRequests {
       | { type: 'board.read'; jobId: string; since?: number }
       | { type: 'colleague.ask'; jobId: string; agentType: string; question: string }
       | { type: 'board.wait'; jobId: string }
-      | { type: 'team.finish'; jobId: string; summary: string },
+      | { type: 'team.finish'; jobId: string; summary: string }
+      | { type: 'finding.report'; jobId: string; finding: Finding },
     /** Gives up after this long, with this answer */
     timeout?: { ms: number; answer: string },
   ): Promise<Answer> {
@@ -56,8 +57,9 @@ export class BoardRequests {
 
 const result = (a: Answer) => ({ content: [{ type: 'text' as const, text: a.text }], isError: a.error })
 
-/** Whether a job gets the server at all: a board to use, someone to ask, a team */
-export const needsServer = (agent: AgentSpec) => agent.board !== 'off' || agent.colleagues.length > 0 || agent.team !== null
+/** Whether a job gets the server at all: a board to use, someone to ask, a team, findings to report */
+export const needsServer = (agent: AgentSpec) =>
+  agent.board !== 'off' || agent.colleagues.length > 0 || agent.team !== null || agent.findings
 
 /** How long wait_for_note waits before saying nothing came: long, as each try costs a turn */
 const WAIT_MS = 15 * 60_000
@@ -116,11 +118,28 @@ export function boardServer(jobId: string, agent: AgentSpec, requests: BoardRequ
     async ({ summary }) => result(await requests.ask({ type: 'team.finish', jobId, summary })),
     { alwaysLoad: true },
   )
+  const report = tool(
+    'report_finding',
+    'Reports one problem you found in the change, as you find it. Report each problem once; leave file and line out ' +
+      'for the change as a whole.',
+    {
+      severity: z.enum(['high', 'medium', 'low']).describe('high: it breaks something or is a security hole; medium: fix before merging; low: worth a look'),
+      title: z.string().min(1).max(200).describe('What is wrong, in a few words'),
+      file: z.string().max(500).optional().describe('The file, as a path in the folder you work in: src/app.ts'),
+      line: z.number().int().min(1).optional().describe('The first line it is about, in the file as it is now'),
+      endLine: z.number().int().min(1).optional().describe('The last line, for a range'),
+      body: z.string().min(1).max(4000).describe('What goes wrong, in which situation, and how to fix it'),
+      suggestion: z.string().max(4000).optional().describe('The code that should replace those lines, when you have it'),
+    },
+    async (finding) => result(await requests.ask({ type: 'finding.report', jobId, finding })),
+    { alwaysLoad: true },
+  )
   const tools = [
     ...(agent.board === 'off' ? [] : agent.board === 'post' ? [read, post] : [read]),
     ...(agent.colleagues.length ? [ask()] : []),
     ...(agent.team ? [wait] : []),
     ...(agent.team?.lead ? [finish] : []),
+    ...(agent.findings ? [report] : []),
   ]
   return createSdkMcpServer({ name: BOARD_SERVER, version: '1.0.0', tools })
 }
