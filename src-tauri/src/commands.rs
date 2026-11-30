@@ -61,6 +61,12 @@ pub async fn list_runs(ctx: State<'_, Arc<Ctx>>, ticket: Option<String>) -> Resu
     ctx.engine.runs(ticket.as_deref())
 }
 
+/// A run's findings: lists of runs carry only how many there are.
+#[tauri::command]
+pub async fn run_findings(ctx: State<'_, Arc<Ctx>>, run_id: String) -> Result<Vec<crate::engine::FindingView>> {
+    ctx.engine.findings(&run_id)
+}
+
 #[tauri::command]
 pub async fn start_run(ctx: State<'_, Arc<Ctx>>, request: StartRun) -> Result<RunView> {
     ctx.engine.start_run(request)

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// The examples written into a new agents folder: the example workflow's agents first, then a set for development,
 /// review and design.
-const EXAMPLES: [(&str, &str); 11] = [
+const EXAMPLES: [(&str, &str); 12] = [
     ("planner.yaml", include_str!("../../agents/planner.yaml")),
     ("builder.yaml", include_str!("../../agents/builder.yaml")),
     ("notifier.yaml", include_str!("../../agents/notifier.yaml")),
@@ -20,6 +20,7 @@ const EXAMPLES: [(&str, &str); 11] = [
     // Review
     ("code-reviewer.yaml", include_str!("../../agents/code-reviewer.yaml")),
     ("security-reviewer.yaml", include_str!("../../agents/security-reviewer.yaml")),
+    ("summarizer.yaml", include_str!("../../agents/summarizer.yaml")),
     // Design
     ("architect.yaml", include_str!("../../agents/architect.yaml")),
     ("ui-designer.yaml", include_str!("../../agents/ui-designer.yaml")),

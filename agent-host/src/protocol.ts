@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 6
+export const PROTOCOL = 7
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -28,6 +28,19 @@ export interface AgentSpec {
   allowBash: string[]
   /** Load only the user's Claude Code settings, not the folder's: a pull request's checkout is someone else's code */
   userSettingsOnly: boolean
+  /** Its step reports each problem it finds with report_finding */
+  findings: boolean
+}
+
+/** One problem a reviewing agent reports; the core checks it (src-tauri/src/engine/findings.rs) */
+export interface Finding {
+  severity: 'high' | 'medium' | 'low'
+  title: string
+  file?: string
+  line?: number
+  endLine?: number
+  body: string
+  suggestion?: string
 }
 
 export type BoardAccess = 'off' | 'read' | 'post'
@@ -64,3 +77,4 @@ export type HostMessage =
   | { type: 'colleague.ask'; requestId: string; jobId: string; agentType: string; question: string }
   | { type: 'board.wait'; requestId: string; jobId: string }
   | { type: 'team.finish'; requestId: string; jobId: string; summary: string }
+  | { type: 'finding.report'; requestId: string; jobId: string; finding: Finding }

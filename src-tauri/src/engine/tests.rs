@@ -1583,3 +1583,4 @@ fn a_switch_with_no_case_for_its_value_and_no_default_fails() {
 }
 
 mod pull_requests;
+mod findings;

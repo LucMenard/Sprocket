@@ -1,0 +1,24 @@
+name: Review a pull request
+description: Reviews a GitHub pull request for bugs and security holes, reports each finding on the line it is about, and sums it up. Changes nothing. PR Reviewer starts it.
+offerForPullRequests: true
+maxParallelRuns: 3
+steps:
+- id: review
+  branches:
+  - - id: code_review
+      agent: code-reviewer
+      findings: true
+      instructions: Review the change of this pull request against its base branch.
+  - - id: security_review
+      agent: security-reviewer
+      findings: true
+      instructions: Review the change of this pull request against its base branch.
+- id: summary
+  agent: summarizer
+  input: |
+    Code review:
+    {{ steps.code_review.output }}
+
+    Security review:
+    {{ steps.security_review.output }}
+  instructions: Sum up the review of pull request {{ pr.number }}, {{ pr.title }}.

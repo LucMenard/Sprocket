@@ -1,11 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Dialog } from '@/components/Dialog'
 import { KindIcon } from '@/components/FlowGraph'
 import { KINDS } from '@/lib/flow'
 import { ApprovalCard } from '@/features/approvals/ApprovalCard'
 import { describe } from '@/lib/activity'
-import { api, type AppError, type Job, type Run } from '@/lib/api'
+import { api, type AppError, type Finding, type Job, type Run } from '@/lib/api'
 import { duration, startedFrom, usd, when } from '@/lib/format'
 import { findPlace, scopeLabel } from '@/lib/steps'
 import { StateDot, stateLabel } from './StateBadge'
@@ -137,6 +137,44 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
           <Transcript jobId={shown.id} live={shown.state === 'running' || shown.state === 'waiting'} />
         </Dialog>
       )}
+    </div>
+  )
+}
+
+const SEVERITY: Record<Finding['severity'], string> = { high: 'High', medium: 'Medium', low: 'Low' }
+
+/** What a reviewing step reported: severity, title, where, and the finders when there are several. */
+function Findings({ run, jobId }: { run: Run; jobId: string }) {
+  // Lists of runs carry only the count: fetched again when it changes
+  const { data } = useQuery({
+    queryKey: ['findings', run.id, run.findingCount],
+    queryFn: () => api.runFindings(run.id),
+    enabled: run.findingCount > 0,
+  })
+  const findings = (data ?? []).filter((f) => f.jobIds.includes(jobId))
+  if (!findings.length) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[13px] font-semibold">Findings · {findings.length}</span>
+      <ol className="flex flex-col gap-2">
+        {findings.map((f) => (
+          <li key={f.id} className="flex flex-col gap-1 rounded-lg border border-ct-border p-3 text-[13px]">
+            <span className="flex flex-wrap items-baseline gap-2">
+              <span className="text-xs font-semibold uppercase">{SEVERITY[f.severity]}</span>
+              <span className="font-semibold">{f.title}</span>
+            </span>
+            {f.file && (
+              <span className="text-xs text-ct-text-2 ct-mono">
+                {f.file}
+                {f.line ? `:${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}` : ''}
+              </span>
+            )}
+            <span className="whitespace-pre-wrap">{f.body}</span>
+            {f.suggestion && <pre className="max-h-40 overflow-auto rounded-md bg-ct-subtle p-2 text-xs whitespace-pre-wrap ct-mono">{f.suggestion}</pre>}
+            {f.foundBy.length > 1 && <span className="text-xs text-ct-text-3">Found by {f.foundBy.join(' and ')}</span>}
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }
@@ -279,6 +317,8 @@ export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
               </ol>
             </div>
           )}
+
+          <Findings run={run} jobId={job.id} />
 
           {job.data != null && step.kind !== 'forEach' ? (
             <div className="flex flex-col gap-2">

@@ -375,7 +375,11 @@ PR Reviewer, a second companion app, reviews GitHub pull requests with Sprocket'
   user's allow rules don't skip the policy, and *Never* becomes *Before writes*. Both follow `pr_key`, so a run whose
   stored pull request can't be read fails closed. An agent type's `allowBash` lists plain commands the host lets
   through without asking: an allowlist of plain words (`agent-host/src/bash.ts`). Protocol 6.
-- **S2:** findings reported through a `report_finding` tool, kept per job.
+- **S2, done:** an agent step with `findings: true` gets `report_finding` on Sprocket's own MCP server (so an agent
+  with `mcp: []` keeps it), answered like a board request. The core checks each report (`engine/findings.rs`), keeps it
+  in `findings` with the job, the agent type and the pull request's head, and merges reports of the same title at the
+  same place when it lists them, skipping superseded jobs (a retry that resumes a session takes its findings along).
+  One run's view carries them and lists carry `findingCount`; `GET /v1/runs/{id}/findings` returns them alone. The *Review a pull request* workflow and the `summarizer` agent type ship with it. Protocol 7.
 - **S3:** quick questions outside any run, for "Explain".
 
 ## Open decisions
