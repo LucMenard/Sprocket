@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::workflow::AskPolicy;
 
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 8;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +26,12 @@ pub struct AgentSpec {
     pub read_only: bool,
     /// In a team step: the tools to wait for the others, and for the lead, to finish
     pub team: Option<TeamRole>,
+    /// Shell commands it runs without asking (`git diff *`); see `agent::FileAgent::allow_bash`
+    pub allow_bash: Vec<String>,
+    /// Load the user's Claude Code settings only, not the folder's: a pull request's checkout is someone else's code
+    pub user_settings_only: bool,
+    /// Its step reports what it finds with `report_finding` (answered by board.answer)
+    pub findings: bool,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -129,6 +135,9 @@ pub enum HostMessage {
     /// A team member waits until someone else posts on the board (answered by board.answer)
     #[serde(rename = "board.wait", rename_all = "camelCase")]
     BoardWait { request_id: String, job_id: String },
+    /// An agent reports one problem it found (answered by board.answer)
+    #[serde(rename = "finding.report", rename_all = "camelCase")]
+    FindingReport { request_id: String, job_id: String, finding: crate::engine::NewFinding },
     /// A team's lead ends the step with its result (answered by board.answer)
     #[serde(rename = "team.finish", rename_all = "camelCase")]
     TeamFinish { request_id: String, job_id: String, summary: String },
@@ -157,7 +166,7 @@ mod tests {
             serde_json::to_string(&answer).unwrap(),
             r#"{"type":"tool.answer","askId":"a","behavior":"deny","message":null}"#
         );
-        let spec = AgentSpec { model: "m".into(), ask: AskPolicy::BeforeWrites, tools: vec![], mcp: vec![], instructions: None, board: BoardAccess::Post, colleagues: vec![], limits: None, read_only: false, team: None };
+        let spec = AgentSpec { model: "m".into(), ask: AskPolicy::BeforeWrites, tools: vec![], mcp: vec![], instructions: None, board: BoardAccess::Post, colleagues: vec![], limits: None, read_only: false, team: None, allow_bash: vec![], user_settings_only: false, findings: false };
         let start = CoreMessage::JobStart { job_id: "j".into(), cwd: "c".into(), prompt: "p".into(), agent: spec, output_schema: None };
         assert!(serde_json::to_string(&start).unwrap().contains(r#""ask":"before-writes""#));
     }

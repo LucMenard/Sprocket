@@ -287,6 +287,14 @@ export function WorkflowInspector({
               <span className="text-xs text-ct-text-3">Tracket's "Ask an agent" starts it with what you typed; steps read it as {'{{ request }}'}</span>
             </span>
           </label>
+          <span className="ct-label">From PR Reviewer</span>
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input type="checkbox" className="mt-0.5 size-4" checked={draft.offerForPullRequests} onChange={(e) => editing.setField('offerForPullRequests', e.target.checked)} />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Offer it on pull requests</span>
+              <span className="text-xs text-ct-text-3">PR Reviewer runs it on a checkout of the pull request; steps read it as {'{{ pr.number }}'}, {'{{ pr.baseRef }}'}</span>
+            </span>
+          </label>
           <TriggersPanel draft={draft} editing={editing} workflowId={workflowId} dirty={dirty} launchable={launchable} />
         </>
       )}
@@ -324,6 +332,13 @@ export function WorkflowInspector({
               <Field label="Extra instructions for this step" htmlFor="n-instr" help={<>Use {'{{ … }}'} to put in what it can read.</>}>
                 <textarea id="n-instr" rows={5} className="ct-input h-auto py-2.5 leading-normal" value={step.instructions ?? ''} onChange={(e) => set({ instructions: e.target.value })} />
               </Field>
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input type="checkbox" className="mt-0.5 size-4" checked={step.findings ?? false} onChange={(e) => set({ findings: e.target.checked })} />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-medium">Reports findings</span>
+                  <span className="text-xs text-ct-text-3">A review: the agent reports each problem with report_finding, on the line it is about</span>
+                </span>
+              </label>
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-1.5 ct-label">Output</legend>
                 <div role="group" aria-label="Output" className="flex gap-1.5">

@@ -149,6 +149,33 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (workflow_id, key)
     );
     "#,
+    // 11: a GitHub pull request as what a run works on (PR Reviewer): its key (`owner/name#412`) to find its runs,
+    // and the whole of it as JSON
+    r#"
+    ALTER TABLE runs ADD COLUMN pr_key TEXT;
+    ALTER TABLE runs ADD COLUMN pull_request TEXT;
+    CREATE INDEX runs_by_pr ON runs (pr_key, started_at DESC);
+    "#,
+    // 12: findings, what reviewing agents report one problem at a time (`report_finding`)
+    r#"
+    CREATE TABLE findings (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id      TEXT NOT NULL REFERENCES runs (id),
+        job_id      TEXT NOT NULL REFERENCES jobs (id),
+        agent       TEXT NOT NULL,
+        severity    TEXT NOT NULL CHECK (severity IN ('high', 'medium', 'low')),
+        title       TEXT NOT NULL,
+        file        TEXT,
+        line        INTEGER,
+        end_line    INTEGER,
+        body        TEXT NOT NULL,
+        suggestion  TEXT,
+        head_sha    TEXT,
+        at          TEXT NOT NULL
+    );
+    CREATE INDEX findings_by_run ON findings (run_id, id);
+    CREATE INDEX findings_by_job ON findings (job_id);
+    "#,
 ];
 
 /// The time as SQLite writes it everywhere: `2026-11-25T09:30:00.123Z`.

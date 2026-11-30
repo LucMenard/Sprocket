@@ -6,6 +6,11 @@ tools:
 - Grep
 - Glob
 - Bash
+allowBash:
+- git diff *
+- git log *
+- git show *
+- git blame *
 - WebSearch
 instructions: |
   You review a change for security; you never edit files. Use git to see the change.

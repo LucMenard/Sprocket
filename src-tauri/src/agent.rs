@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// The examples written into a new agents folder: the example workflow's agents first, then a set for development,
 /// review and design.
-const EXAMPLES: [(&str, &str); 11] = [
+const EXAMPLES: [(&str, &str); 12] = [
     ("planner.yaml", include_str!("../../agents/planner.yaml")),
     ("builder.yaml", include_str!("../../agents/builder.yaml")),
     ("notifier.yaml", include_str!("../../agents/notifier.yaml")),
@@ -20,6 +20,7 @@ const EXAMPLES: [(&str, &str); 11] = [
     // Review
     ("code-reviewer.yaml", include_str!("../../agents/code-reviewer.yaml")),
     ("security-reviewer.yaml", include_str!("../../agents/security-reviewer.yaml")),
+    ("summarizer.yaml", include_str!("../../agents/summarizer.yaml")),
     // Design
     ("architect.yaml", include_str!("../../agents/architect.yaml")),
     ("ui-designer.yaml", include_str!("../../agents/ui-designer.yaml")),
@@ -55,6 +56,10 @@ pub struct FileAgent {
     /// Whether it may ask other agent types a question (`ask_agent`). Yes when left out
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub colleagues: bool,
+    /// Shell commands it runs without asking, whatever its policy: `git diff *` (`*` is any arguments). A command
+    /// joined to another, redirected or substituted never matches, and is asked about as usual
+    #[serde(default, rename = "allowBash", skip_serializing_if = "Vec::is_empty")]
+    pub allow_bash: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -84,6 +89,9 @@ pub struct AgentType {
     /// May ask other agent types a question
     #[serde(default = "yes")]
     pub colleagues: bool,
+    /// Shell commands it runs without asking (`git diff *`)
+    #[serde(default)]
+    pub allow_bash: Vec<String>,
     /// True for a shared agent type (agents/<id>.yaml), false for one defined in a workflow file
     #[serde(default)]
     pub shared: bool,
@@ -101,6 +109,7 @@ impl AgentType {
             instructions: a.instructions,
             board: a.board,
             colleagues: a.colleagues,
+            allow_bash: a.allow_bash,
             shared,
         }
     }
@@ -115,6 +124,7 @@ impl AgentType {
             instructions: self.instructions.clone().filter(|i| !i.trim().is_empty()),
             board: self.board,
             colleagues: self.colleagues,
+            allow_bash: self.allow_bash.clone(),
         }
     }
 }

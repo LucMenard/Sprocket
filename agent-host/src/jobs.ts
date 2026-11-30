@@ -2,6 +2,7 @@
 // sent to the core as tool asks.
 import { randomUUID } from 'node:crypto'
 import { query, type CanUseTool, type HookCallback, type Options, type PermissionResult, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { allowedBashCall } from './bash.ts'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
 
@@ -158,10 +159,15 @@ export class Jobs {
 
   private options(jobId: string, cwd: string, agent: AgentSpec, abortController: AbortController, schema: JsonSchema | null, resume?: string): Options {
     // A member that isn't the team's writer: only what reads, beside Sprocket's own tools and MCP servers
-    const refused = (toolName: string) => agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !isReadOnly(toolName)
+    // A shell command the agent type lets through (`allowBash`): it only reads, so it is never asked about
+    const allowedCommand = (toolName: string, input: unknown) => toolName === 'Bash' && allowedBashCall(input, agent.allowBash)
+    const refused = (toolName: string, input: unknown) =>
+      agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !isReadOnly(toolName) && !allowedCommand(toolName, input)
     const canUseTool: CanUseTool = async (toolName, input, { signal }) => {
-      if (refused(toolName)) return { behavior: 'deny', message: 'In this team, another member changes files: tell it on the board' }
-      if (agent.ask === 'never' || toolName === STRUCTURED_OUTPUT || isBoardTool(toolName)) return { behavior: 'allow', updatedInput: input }
+      if (refused(toolName, input)) return { behavior: 'deny', message: 'In this team, another member changes files: tell it on the board' }
+      if (agent.ask === 'never' || toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, input)) {
+        return { behavior: 'allow', updatedInput: input }
+      }
       if (agent.ask === 'before-writes' && isReadOnly(toolName)) return { behavior: 'allow', updatedInput: input }
       return this.askCore(jobId, toolName, input, signal)
     }
@@ -170,7 +176,8 @@ export class Jobs {
     // "every-action" turns every call into a prompt, since canUseTool only hears about calls that prompt.
     const preToolUse: HookCallback = async (hookInput) => {
       const toolName = 'tool_name' in hookInput ? hookInput.tool_name : ''
-      if (refused(toolName)) {
+      const toolInput = 'tool_input' in hookInput ? hookInput.tool_input : undefined
+      if (refused(toolName, toolInput)) {
         return {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
@@ -188,7 +195,11 @@ export class Jobs {
           },
         }
       }
-      if (agent.ask === 'every-action' && toolName !== STRUCTURED_OUTPUT && !isBoardTool(toolName)) {
+      const ours = toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, toolInput)
+      // On a pull request, the user's own allow rules don't let a call through unasked: everything but reading goes
+      // to canUseTool, so the agent type's policy decides
+      const askAnyway = agent.ask === 'every-action' || (agent.userSettingsOnly && !isReadOnly(toolName))
+      if (askAnyway && !ours) {
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
       }
       return {}
@@ -199,7 +210,8 @@ export class Jobs {
       abortController,
       pathToClaudeCodeExecutable: this.config.claudePath,
       mcpServersDelivery: 'initialize',
-      settingSources: this.config.settingSources,
+      // A pull request's checkout is someone else's code: its .claude/ settings, hooks and CLAUDE.md stay out
+      settingSources: agent.userSettingsOnly ? this.config.settingSources.filter((s) => s === 'user') : this.config.settingSources,
       permissionMode: 'default',
       model: agent.model,
       canUseTool,

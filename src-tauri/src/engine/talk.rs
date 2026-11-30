@@ -106,7 +106,7 @@ fn start_chat(conn: &Connection, root: &Job, text: &str, out: &mut Out) -> Resul
     };
     let run = load_run(conn, &root.run_id)?;
     let place = run.wf.find(&root.step_id).ok_or_else(|| AppError::new("notFound", "The workflow of this run has no such step"))?;
-    let agent = agent_spec(&run.wf, place.step.agent.as_deref().unwrap_or_default())?;
+    let agent = agent_spec(&run, place.step.agent.as_deref().unwrap_or_default())?;
     let step_id = format!("{}~you", root.step_id);
     let attempt: i64 =
         conn.query_row("SELECT count(*) + 1 FROM jobs WHERE parent_job = ?1 AND kind = 'chat'", [&root.id], |r| r.get(0))?;

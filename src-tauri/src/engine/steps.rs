@@ -36,6 +36,11 @@ pub struct RunRow {
     pub ticket_key: String,
     pub ticket_title: String,
     pub ticket_url: String,
+    /// What a run started by PR Reviewer works on, instead of a ticket
+    pub pull_request: Option<super::PullRequestRef>,
+    /// Set on a run on a pull request, even when its stored JSON can't be read any more: agents then still work as
+    /// on someone else's code
+    pub pr_key: Option<String>,
     pub folder: String,
     pub state: String,
 }
@@ -48,7 +53,9 @@ impl RunRow {
 
     /// What the run works on, as the first lines of an agent's prompt.
     pub fn heading(&self) -> String {
-        if self.has_ticket() {
+        if let Some(pr) = &self.pull_request {
+            pr.heading()
+        } else if self.has_ticket() {
             format!("Jira ticket {}: {}\n{}", self.ticket_key, self.ticket_title, self.ticket_url)
         } else {
             format!("The repository at {}. This run has no Jira ticket.", self.folder)
@@ -78,9 +85,13 @@ pub fn activity(conn: &Connection, run_id: &str, job_id: Option<&str>, what: &st
 pub fn load_run(conn: &Connection, run_id: &str) -> Result<RunRow> {
     let row = conn
         .query_row(
-            "SELECT workflow_json, ticket_key, ticket_title, ticket_url, folder, state, number, request FROM runs WHERE id = ?1",
+            "SELECT workflow_json, ticket_key, ticket_title, ticket_url, folder, state, number, request, pull_request, pr_key
+             FROM runs WHERE id = ?1",
             [run_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
+            |r| {
+                let pr: (Option<String>, Option<String>) = (r.get(8)?, r.get(9)?);
+                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, pr))
+            },
         )
         .optional()?
         .ok_or_else(|| AppError::new("notFound", "No such run"))?;
@@ -93,6 +104,8 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<RunRow> {
         ticket_key: row.1,
         ticket_title: row.2,
         ticket_url: row.3,
+        pull_request: row.8 .0.and_then(|j| serde_json::from_str(&j).ok()),
+        pr_key: row.8 .1,
         folder: row.4,
         state: row.5,
     })
@@ -257,6 +270,11 @@ fn lookup(conn: &Connection, run: &RunRow, scope: &str, path: &[String]) -> Resu
     if path[0] == "request" {
         return Ok(run.request.clone().map(Value::String).unwrap_or(Value::Null));
     }
+    if path[0] == "pr" {
+        // `{{ pr.number }}`, `{{ pr.baseRef }}`: null on a run with no pull request
+        let pr = run.pull_request.as_ref().map(|p| serde_json::to_value(p).expect("serializable")).unwrap_or(Value::Null);
+        return Ok(expr::dig(pr, &path[1..]));
+    }
     if path[0] == "steps" {
         let (Some(id), Some(place)) = (path.get(1), path.get(1).and_then(|id| run.wf.find(id))) else {
             return Ok(Value::Null);
@@ -329,7 +347,8 @@ pub fn label(step: &str, scope: &str) -> String {
 
 // ---- Starting a step ----
 
-pub fn agent_spec(wf: &Workflow, agent_id: &str) -> Result<AgentSpec> {
+pub fn agent_spec(run: &RunRow, agent_id: &str) -> Result<AgentSpec> {
+    let wf = &run.wf;
     let a = wf
         .agents
         .iter()
@@ -350,9 +369,12 @@ pub fn agent_spec(wf: &Workflow, agent_id: &str) -> Result<AgentSpec> {
     } else {
         Vec::new()
     };
+    // A pull request's checkout is someone else's code: nothing there runs unasked, whatever the agent type says
+    let on_pr = run.pr_key.is_some();
+    let ask = if on_pr && a.ask == crate::agent::AskPolicy::Never { crate::agent::AskPolicy::BeforeWrites } else { a.ask };
     Ok(AgentSpec {
         model: a.model.clone(),
-        ask: a.ask,
+        ask,
         tools: a.tools.clone(),
         mcp: a.mcp.clone(),
         instructions: a.instructions.clone(),
@@ -361,6 +383,11 @@ pub fn agent_spec(wf: &Workflow, agent_id: &str) -> Result<AgentSpec> {
         limits: None,
         read_only: false,
         team: None,
+        allow_bash: a.allow_bash.clone(),
+        // Set by the step that starts it (`findings: true`)
+        findings: false,
+        // Nor do its `.claude/` settings, hooks and CLAUDE.md load
+        user_settings_only: on_pr,
     })
 }
 
@@ -434,6 +461,16 @@ fn compose_prompt(conn: &Connection, run: &RunRow, step: &Step, scope: &str, fee
              earlier steps and people leave remarks there, and why a result was rejected.\n"
         });
     }
+    if step.findings {
+        prompt.push_str(
+            "Report each problem you find with report_finding, as you find it: its severity (high: it breaks something or \
+             is a security hole; medium: it should be fixed before merging; low: worth a look), a short title, the file and \
+             line it is about (leave them out for the change as a whole), what goes wrong and in which situation, and the \
+             code that should replace those lines when you have it. Report each problem once, and only what you can tie \
+             to a concrete failure. Your final message is a short summary of the review: name the high and medium \
+             findings by their titles, and don't repeat their details.\n",
+        );
+    }
     if let Some(instructions) = &step.instructions {
         prompt.push_str(&format!("\n{}\n", render(conn, run, scope, instructions)));
     }
@@ -487,7 +524,8 @@ fn start_step(conn: &Connection, run: &RunRow, step: &Step, scope: &str, feedbac
     if on_ticket && !run.has_ticket() {
         return fail_job(conn, &run.id, &job_id, "This run has no Jira ticket to comment on or move");
     }
-    let agent = agent_spec(&run.wf, step.agent.as_deref().unwrap_or_default())?;
+    let mut agent = agent_spec(run, step.agent.as_deref().unwrap_or_default())?;
+    agent.findings = step.findings;
     let cwd = run.folder.clone();
     let output_schema = step.output_schema();
     activity(conn, &run.id, Some(&job_id), if session.is_some() { "job.resumed" } else { "job.started" }, &name)?;
@@ -753,6 +791,8 @@ pub struct NewRun<'a> {
     pub ticket_key: &'a str,
     pub ticket_title: &'a str,
     pub ticket_url: &'a str,
+    /// What a run started by PR Reviewer works on, instead of a ticket
+    pub pull_request: Option<&'a super::PullRequestRef>,
     /// Already resolved (see `worktree_folder`)
     pub folder: &'a str,
     pub started_by: &'a str,
@@ -783,8 +823,9 @@ pub fn create_run(conn: &Connection, n: NewRun) -> Result<String> {
     conn.execute(
         &format!(
             "INSERT INTO runs (id, workflow_id, workflow_name, workflow_json, number, ticket_key, ticket_title,
-             ticket_url, folder, started_by, state, started_at, request, parent_job, root_run, after_run)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'running', {NOW}, ?11, ?12, ?13, ?14)"
+             ticket_url, folder, started_by, state, started_at, request, parent_job, root_run, after_run, pr_key,
+             pull_request)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'running', {NOW}, ?11, ?12, ?13, ?14, ?15, ?16)"
         ),
         params![
             id,
@@ -800,7 +841,9 @@ pub fn create_run(conn: &Connection, n: NewRun) -> Result<String> {
             n.request,
             n.parent_job,
             n.root_run,
-            n.after_run
+            n.after_run,
+            n.pull_request.map(|p| p.key()),
+            n.pull_request.map(|p| serde_json::to_string(p).expect("serializable"))
         ],
     )?;
     activity(conn, &id, None, "run.started", &format!("{} #{number} by {}", wf.name, n.started_by))?;
@@ -919,6 +962,8 @@ fn start_child(
             ticket_key: &ticket.key,
             ticket_title: &ticket.title,
             ticket_url: &ticket.url,
+            // On the same subject: the same pull request, if it is one
+            pull_request: if ticket.key == run.ticket_key { run.pull_request.as_ref() } else { None },
             folder,
             started_by: &by,
             request: request.as_deref(),
@@ -1200,6 +1245,9 @@ pub fn retry(conn: &Connection, run: &RunRow, job: &Job, out: &mut Out) -> Resul
         }
         if matches!(j.kind.as_str(), "agent" | "action" | "approval") {
             start_step(conn, run, place.step, &j.scope, None, j.session.clone(), out)?;
+            if j.session.is_some() {
+                super::findings::carry_over(conn, &run.id, j)?;
+            }
         }
     }
     drive(conn, &run.id, out)
@@ -1322,6 +1370,9 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
         }
         HostMessage::BoardRead { request_id, job_id, since } => {
             super::board::on_read(conn, request_id, &job_id, since, out)?;
+        }
+        HostMessage::FindingReport { request_id, job_id, finding } => {
+            super::findings::on_report(conn, request_id, &job_id, finding, out)?;
         }
         HostMessage::BoardWait { request_id, job_id } => {
             super::board::on_wait(conn, request_id, &job_id, out)?;

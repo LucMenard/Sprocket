@@ -21,6 +21,7 @@ const PALETTE: StepKind[] = ['agent', 'team', 'condition', 'switch', 'forEach', 
 /** The trigger node's subtitle: what starts the workflow, in a few words. */
 function triggerSub(d: WorkflowDraft): string {
   const parts = [d.offerInTracket || d.forRequests ? 'Tracket' : 'By hand']
+  if (d.offerForPullRequests) parts.push('pull requests')
   const schedules = d.triggers.filter((t) => t.schedule != null).length
   const after = d.triggers.filter((t) => t.after != null).length
   if (schedules) parts.push(schedules === 1 ? 'a schedule' : `${schedules} schedules`)

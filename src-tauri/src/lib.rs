@@ -200,6 +200,7 @@ pub fn run() {
             commands::api_token,
             commands::open_data_dir,
             commands::list_runs,
+            commands::run_findings,
             commands::start_run,
             commands::decide_approval,
             commands::cancel_run,
