@@ -91,6 +91,7 @@ const draftOf = (a: AgentType): AgentDraft => ({
   instructions: a.instructions ?? '',
   board: a.board,
   colleagues: a.colleagues,
+  allowBash: [...a.allowBash],
 })
 
 /** A shared agent type, editable; Save writes agents/<id>.yaml. */

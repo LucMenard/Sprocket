@@ -32,6 +32,9 @@ pub struct FileWorkflow {
     pub description: String,
     #[serde(default)]
     pub offer_in_tracket: bool,
+    /// Offered in PR Reviewer: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words (Tracket's "Ask an agent"): its steps read it as `{{ request }}`
     #[serde(default, skip_serializing_if = "is_no")]
     pub for_requests: bool,
@@ -582,6 +585,9 @@ pub struct Workflow {
     pub name: String,
     pub description: String,
     pub offer_in_tracket: bool,
+    /// Offered in PR Reviewer, on a pull request
+    #[serde(default)]
+    pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words
     #[serde(default)]
     pub for_requests: bool,
@@ -691,8 +697,8 @@ impl Visible {
     fn paths(&self, e: &expr::Expr, what: &str) -> Result<(), String> {
         for path in e.paths() {
             let name = &path[0];
-            // What someone asked for, on a run started from a request (null otherwise)
-            if name == "request" {
+            // What someone asked for, on a run started from a request; the pull request a run works on (null otherwise)
+            if name == "request" || name == "pr" {
                 continue;
             }
             if name != "steps" {
@@ -1029,7 +1035,7 @@ impl Checker<'_> {
             StepKind::ForEach => {
                 vis.check(s.for_each.as_deref().unwrap_or_default(), &at("forEach"))?;
                 let item = s.item.unwrap_or_else(|| "item".into());
-                let reserved = ["steps", "request", "and", "or", "not", "contains", "true", "false", "null"];
+                let reserved = ["steps", "request", "pr", "and", "or", "not", "contains", "true", "false", "null"];
                 if !agent::valid_id(&item) || reserved.contains(&item.as_str()) {
                     return Err(format!("Step `{id}`: `as` is a name of lowercase letters, digits, - or _"));
                 }
@@ -1099,6 +1105,7 @@ pub fn resolve(id: &str, file: &str, w: FileWorkflow, shared: &BTreeMap<String, 
         name: w.name,
         description: w.description,
         offer_in_tracket: w.offer_in_tracket,
+        offer_for_pull_requests: w.offer_for_pull_requests,
         for_requests: w.for_requests,
         max_parallel_runs: w.max_parallel_runs.max(1),
         board: w.board,
@@ -1282,6 +1289,7 @@ steps:
             name: w.name.clone(),
             description: String::new(),
             offer_in_tracket: false,
+            offer_for_pull_requests: false,
             for_requests: false,
             max_parallel_runs: 1,
             board: true,
@@ -1464,6 +1472,7 @@ board: false").contains("board"));
             name: w.name.clone(),
             description: String::new(),
             offer_in_tracket: false,
+            offer_for_pull_requests: false,
             for_requests: false,
             max_parallel_runs: 1,
             board: true,

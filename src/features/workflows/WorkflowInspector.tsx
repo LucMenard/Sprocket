@@ -287,6 +287,14 @@ export function WorkflowInspector({
               <span className="text-xs text-ct-text-3">Tracket's "Ask an agent" starts it with what you typed; steps read it as {'{{ request }}'}</span>
             </span>
           </label>
+          <span className="ct-label">From PR Reviewer</span>
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input type="checkbox" className="mt-0.5 size-4" checked={draft.offerForPullRequests} onChange={(e) => editing.setField('offerForPullRequests', e.target.checked)} />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Offer it on pull requests</span>
+              <span className="text-xs text-ct-text-3">PR Reviewer runs it on a checkout of the pull request; steps read it as {'{{ pr.number }}'}, {'{{ pr.baseRef }}'}</span>
+            </span>
+          </label>
           <TriggersPanel draft={draft} editing={editing} workflowId={workflowId} dirty={dirty} launchable={launchable} />
         </>
       )}

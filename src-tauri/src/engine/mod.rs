@@ -9,6 +9,7 @@
 
 mod board;
 mod colleagues;
+mod pull_request;
 mod team;
 mod steps;
 pub mod triggers;
@@ -27,6 +28,7 @@ use crate::host::protocol::{Behavior, CoreMessage, HostMessage};
 use crate::workflow::{self, Workflow};
 use steps::{load_run, Ended, Out};
 pub use board::NoteView;
+pub use pull_request::PullRequestRef;
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
 /// The longest request a webhook may send: it becomes part of agents' prompts.
@@ -54,7 +56,11 @@ pub struct StartRun {
     /// None: a run on the folder, with no Jira ticket
     #[serde(default)]
     pub ticket: Option<TicketRef>,
-    /// The ticket's worktree, made by Tracket; the repository, for a run with no ticket
+    /// A GitHub pull request instead of a ticket (PR Reviewer); never both
+    #[serde(default)]
+    pub pull_request: Option<PullRequestRef>,
+    /// The ticket's worktree, made by Tracket; the pull request's checkout, made by PR Reviewer; the repository, for
+    /// a run with neither
     pub folder: String,
     pub started_by: String,
     /// What someone asked for in words (Tracket's "Ask an agent"); its steps read it as `{{ request }}`
@@ -69,6 +75,17 @@ pub struct Engine {
 }
 
 /// `ABC-123`, the same rule as Tracket's.
+/// What a run started from outside works on: a ticket, a pull request, or neither (the folder alone).
+#[derive(Clone, Copy)]
+struct Subject<'a> {
+    ticket: Option<&'a TicketRef>,
+    pull_request: Option<&'a PullRequestRef>,
+}
+
+impl Subject<'_> {
+    const NONE: Subject<'static> = Subject { ticket: None, pull_request: None };
+}
+
 fn valid_issue_key(key: &str) -> bool {
     let Some((project, number)) = key.split_once('-') else { return false };
     project.chars().next().is_some_and(|c| c.is_ascii_uppercase())
@@ -130,7 +147,8 @@ impl Engine {
     /// directory: only a git working tree on this computer is accepted, as resolved by `worktree_folder`.
     pub fn start_run(&self, req: StartRun) -> Result<RunView> {
         let wf = self.workflow(&req.workflow)?;
-        self.start_workflow(&wf, req.ticket.as_ref(), &req.folder, &req.started_by, req.request.as_deref())
+        let subject = Subject { ticket: req.ticket.as_ref(), pull_request: req.pull_request.as_ref() };
+        self.start_workflow(&wf, subject, &req.folder, &req.started_by, req.request.as_deref())
     }
 
     fn workflow(&self, id: &str) -> Result<Workflow> {
@@ -144,7 +162,7 @@ impl Engine {
     /// Run now, from Sprocket: on a repository, with no ticket.
     pub fn run_now(&self, workflow: &str, folder: &str, request: Option<&str>) -> Result<RunView> {
         let wf = self.workflow(workflow)?;
-        self.start_workflow(&wf, None, folder, "You, in Sprocket", request)
+        self.start_workflow(&wf, Subject::NONE, folder, "You, in Sprocket", request)
     }
 
     /// A webhook call: only a workflow with a webhook trigger, in that trigger's folder (never one the caller names).
@@ -160,7 +178,7 @@ impl Engine {
         }
         let folder = trigger.folder.clone().unwrap_or_default();
         let request = request.map(str::to_string).or_else(|| trigger.request.clone());
-        self.start_workflow(&wf, ticket, &folder, "Webhook", request.as_deref())
+        self.start_workflow(&wf, Subject { ticket, pull_request: None }, &folder, "Webhook", request.as_deref())
     }
 
     /// Starts each schedule whose time has come: called every few seconds, with the time now.
@@ -175,7 +193,7 @@ impl Engine {
                 };
                 let due = triggers::due(&cron, last, now);
                 let started = (due == triggers::Due::Start).then(|| {
-                    self.start_workflow(&wf, None, t.folder.as_deref().unwrap_or_default(), "Schedule", t.request.as_deref())
+                    self.start_workflow(&wf, Subject::NONE, t.folder.as_deref().unwrap_or_default(), "Schedule", t.request.as_deref())
                 });
                 if due == triggers::Due::No && last.is_some() {
                     continue;
@@ -200,12 +218,22 @@ impl Engine {
         triggers::statuses(&conn, &wf, chrono::Local::now())
     }
 
-    /// Starts `wf` on `ticket` (or on the folder alone), in `folder`, which must be a git working tree on this
-    /// computer (`worktree_folder`): it becomes the agents' working directory.
-    fn start_workflow(&self, wf: &Workflow, ticket: Option<&TicketRef>, folder: &str, started_by: &str, request: Option<&str>) -> Result<RunView> {
+    /// Starts `wf` on its subject (a ticket, a pull request, or the folder alone), in `folder`, which must be a git
+    /// working tree on this computer (`worktree_folder`): it becomes the agents' working directory.
+    fn start_workflow(&self, wf: &Workflow, subject: Subject, folder: &str, started_by: &str, request: Option<&str>) -> Result<RunView> {
+        let Subject { ticket, pull_request } = subject;
+        if ticket.is_some() && pull_request.is_some() {
+            return Err(AppError::new("invalid", "A run works on a ticket or on a pull request, not both"));
+        }
         if let Some(t) = ticket {
             if !valid_issue_key(&t.key) {
                 return Err(AppError::new("invalid", "The ticket key must look like ABC-123"));
+            }
+        }
+        if let Some(pr) = pull_request {
+            pr.check().map_err(|e| AppError::new("invalid", e))?;
+            if !wf.offer_for_pull_requests {
+                return Err(AppError::new("invalid", format!("{} isn't offered for pull requests", wf.name)));
             }
         }
         let folder = worktree_folder(folder)?;
@@ -223,6 +251,7 @@ impl Engine {
                     ticket_key: &ticket.key,
                     ticket_title: &ticket.title,
                     ticket_url: &ticket.url,
+                    pull_request,
                     folder: &folder,
                     started_by,
                     request: request.as_deref(),
@@ -347,7 +376,13 @@ impl Engine {
 
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
-        views::runs(&conn, ticket)
+        views::runs(&conn, views::RunsOf::from(ticket))
+    }
+
+    /// A pull request's runs (`owner/name#412`), newest first.
+    pub fn pull_request_runs(&self, key: &str) -> Result<Vec<RunView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        views::runs(&conn, views::RunsOf::PullRequest(&key.to_ascii_lowercase()))
     }
 
     /// The latest run of each ticket, in a few words.

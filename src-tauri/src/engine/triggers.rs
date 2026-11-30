@@ -233,6 +233,7 @@ pub fn after_ended(conn: &Connection, run: &RunRow, state: &str, out: &mut Out) 
                 ticket_key: &run.ticket_key,
                 ticket_title: &run.ticket_title,
                 ticket_url: &run.ticket_url,
+                pull_request: run.pull_request.as_ref(),
                 folder: &run.folder,
                 started_by: &by,
                 request: request.as_deref(),

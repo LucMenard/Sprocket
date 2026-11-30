@@ -297,6 +297,7 @@ written by hand are lost: the editor owns the files.
 | `GET /v1/workflows?offered=true` | Name, description, id | The Agents button menu "Run with Sprocket" |
 | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy}` → run | Starting a run |
 | `GET /v1/runs?ticket=SIS-244` | Runs for a ticket, latest first, with stages, jobs, agent states and pending approvals | The Agents section on the ticket |
+| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | PR Reviewer (see below) |
 | `POST /v1/approvals/{id}` | `{decision: approve or reject, reason}` | Approve / Reject on the ticket |
 | `POST /v1/runs/{id}/cancel`, `POST /v1/jobs/{id}/retry` | Stop a run, retry a failed job | Run actions |
 
@@ -360,6 +361,22 @@ All of it is opt-in. Nothing shows until you fill in Settings › Sprocket.
 
 **Later PRs:** the sidebar's Agents tab with its dot, the "Hand to agents" drag band, notifications, and a default
 workflow per project.
+
+## PR Reviewer
+
+PR Reviewer, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
+[`../pr-reviewer/docs/ARCHITECTURE.md`](../../pr-reviewer/docs/ARCHITECTURE.md). Sprocket's part comes in three steps:
+
+- **S1, done:** a run's subject is a ticket, a pull request (`pullRequest: {repo, number, title, url, headSha,
+  baseRef}`) or neither, never both. Only workflows with `offerForPullRequests` run on one. The run keeps it as
+  `pr_key` (`owner/name#412`) and JSON. Its steps read `{{ pr.* }}`, and launch steps on the same subject and
+  `after` triggers carry it on. The checkout is untrusted code, so the agent spec says `userSettingsOnly` and the host
+  loads only `user` settings. Its `PreToolUse` hook sends every call that doesn't read to `canUseTool`, so the
+  user's allow rules don't skip the policy, and *Never* becomes *Before writes*. Both follow `pr_key`, so a run whose
+  stored pull request can't be read fails closed. An agent type's `allowBash` lists plain commands the host lets
+  through without asking: an allowlist of plain words (`agent-host/src/bash.ts`). Protocol 6.
+- **S2:** findings reported through a `report_finding` tool, kept per job.
+- **S3:** quick questions outside any run, for "Explain".
 
 ## Open decisions
 

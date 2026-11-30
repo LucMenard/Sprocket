@@ -103,7 +103,7 @@ fn start(conn: &Connection, request_id: &str, job_id: &str, agent: &str, questio
     let short: String = question.chars().take(80).collect();
     steps::activity(conn, &run.id, Some(job_id), "colleague.asked", &format!("{agent}: {short}"))?;
     steps::activity(conn, &run.id, Some(&id), "job.started", &format!("{agent}, asked by {}", steps::label(&asker.step_id, &asker.scope)))?;
-    let mut spec = steps::agent_spec(&run.wf, agent)?;
+    let mut spec = steps::agent_spec(&run, agent)?;
     spec.colleagues = Vec::new();
     out.messages.push(CoreMessage::JobStart {
         job_id: id,

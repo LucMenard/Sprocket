@@ -76,6 +76,8 @@ pub struct WorkflowDraft {
     pub description: String,
     pub offer_in_tracket: bool,
     #[serde(default)]
+    pub offer_for_pull_requests: bool,
+    #[serde(default)]
     pub for_requests: bool,
     pub max_parallel_runs: u32,
     #[serde(default = "yes")]
@@ -143,6 +145,7 @@ fn to_file(draft: WorkflowDraft, agents: std::collections::BTreeMap<String, File
         name: draft.name.trim().to_string(),
         description: draft.description.trim().to_string(),
         offer_in_tracket: draft.offer_in_tracket,
+        offer_for_pull_requests: draft.offer_for_pull_requests,
         for_requests: draft.for_requests,
         max_parallel_runs: draft.max_parallel_runs.max(1),
         board: draft.board,
@@ -185,6 +188,7 @@ pub fn create_workflow(dirs: &Dirs, name: &str) -> Result<Workflow> {
         name: name.trim().to_string(),
         description: String::new(),
         offer_in_tracket: false,
+        offer_for_pull_requests: false,
         for_requests: false,
         max_parallel_runs: 1,
         board: true,
@@ -218,6 +222,9 @@ pub struct AgentDraft {
     pub board: bool,
     #[serde(default = "yes")]
     pub colleagues: bool,
+    /// Kept as the file has it: the editor doesn't change it yet
+    #[serde(default)]
+    pub allow_bash: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -255,6 +262,7 @@ fn draft_file(draft: AgentDraft) -> FileAgent {
         instructions: non_empty(draft.instructions),
         board: draft.board,
         colleagues: draft.colleagues,
+        allow_bash: clean(draft.allow_bash),
     }
 }
 
@@ -337,6 +345,7 @@ mod tests {
             name: "Fix a bug".into(),
             description: "Shorter".into(),
             offer_in_tracket: false,
+            offer_for_pull_requests: false,
             for_requests: false,
             max_parallel_runs: 3,
             board: true,
@@ -358,6 +367,7 @@ mod tests {
             name: "Fix a bug".into(),
             description: String::new(),
             offer_in_tracket: false,
+            offer_for_pull_requests: false,
             for_requests: false,
             max_parallel_runs: 1,
             board: true,
@@ -424,6 +434,7 @@ mod tests {
             name: wf.name.clone(),
             description: String::new(),
             offer_in_tracket: true,
+            offer_for_pull_requests: false,
             for_requests: false,
             max_parallel_runs: 1,
             board: true,
@@ -450,7 +461,7 @@ mod tests {
         let b = create_workflow(&dirs, "Review a PR").unwrap();
         assert_eq!((a.id.as_str(), b.id.as_str()), ("review-a-pr", "review-a-pr-2"));
 
-        let draft = || AgentDraft { description: None, model: "claude-haiku-5-5".into(), ask: AskPolicy::EveryAction, tools: vec!["Read".into()], mcp: vec![], instructions: None, board: true, colleagues: true };
+        let draft = || AgentDraft { description: None, model: "claude-haiku-5-5".into(), ask: AskPolicy::EveryAction, tools: vec!["Read".into()], mcp: vec![], instructions: None, board: true, colleagues: true, allow_bash: vec![] };
         save_agent(&dirs, "reviewer", draft(), true).unwrap();
         assert_eq!(save_agent(&dirs, "reviewer", draft(), true).unwrap_err().kind, "conflict");
         assert_eq!(save_agent(&dirs, "Bad Name", draft(), true).unwrap_err().kind, "invalid");

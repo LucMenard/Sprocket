@@ -101,8 +101,10 @@ pub struct RunView {
     pub workflow_id: String,
     pub workflow_name: String,
     pub number: i64,
-    /// None: a run on a folder, with no Jira ticket
+    /// None: a run on a pull request, or on a folder alone
     pub ticket: Option<TicketRef>,
+    /// What a run started by PR Reviewer works on, instead of a ticket
+    pub pull_request: Option<super::PullRequestRef>,
     pub folder: String,
     pub started_by: String,
     /// What someone asked for, on a run started from a request
@@ -126,7 +128,7 @@ pub struct RunView {
 
 const RUN_COLUMNS: &str = "id, workflow_id, workflow_name, workflow_json, number, ticket_key, ticket_title, ticket_url,
     folder, started_by, state, started_at, ended_at, request,
-    (SELECT j.run_id FROM jobs j WHERE j.id = runs.parent_job)";
+    (SELECT j.run_id FROM jobs j WHERE j.id = runs.parent_job), pull_request";
 
 fn run_from_row(r: &Row) -> rusqlite::Result<RunView> {
     let wf: Option<Workflow> = serde_json::from_str(&r.get::<_, String>(3)?).ok();
@@ -136,6 +138,7 @@ fn run_from_row(r: &Row) -> rusqlite::Result<RunView> {
         workflow_name: r.get(2)?,
         number: r.get(4)?,
         ticket: Some(TicketRef { key: r.get(5)?, title: r.get(6)?, url: r.get(7)? }).filter(|t| !t.key.is_empty()),
+        pull_request: r.get::<_, Option<String>>(15)?.and_then(|j| serde_json::from_str(&j).ok()),
         folder: r.get(8)?,
         started_by: r.get(9)?,
         request: r.get(13)?,
@@ -275,12 +278,35 @@ pub fn tickets(conn: &Connection) -> Result<Vec<TicketSummary>> {
     Ok(rows)
 }
 
-/// The latest 100 runs, or a ticket's runs, newest first.
-pub fn runs(conn: &Connection, ticket: Option<&str>) -> Result<Vec<RunView>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {RUN_COLUMNS} FROM runs WHERE ?1 IS NULL OR ticket_key = ?1 ORDER BY started_at DESC LIMIT 100"
-    ))?;
-    let mut runs: Vec<RunView> = stmt.query_map(params![ticket], run_from_row)?.collect::<rusqlite::Result<_>>()?;
+/// Which runs to list.
+pub enum RunsOf<'a> {
+    /// The latest 100
+    All,
+    Ticket(&'a str),
+    /// By its key, `owner/name#412`
+    PullRequest(&'a str),
+}
+
+impl<'a> From<Option<&'a str>> for RunsOf<'a> {
+    fn from(ticket: Option<&'a str>) -> Self {
+        ticket.map_or(RunsOf::All, RunsOf::Ticket)
+    }
+}
+
+/// The latest 100 runs, a ticket's or a pull request's, newest first.
+pub fn runs(conn: &Connection, of: RunsOf) -> Result<Vec<RunView>> {
+    let (filter, value) = match of {
+        RunsOf::All => ("1", None),
+        RunsOf::Ticket(key) => ("ticket_key = ?1", Some(key)),
+        RunsOf::PullRequest(key) => ("pr_key = ?1", Some(key)),
+    };
+    let sql = format!("SELECT {RUN_COLUMNS} FROM runs WHERE {filter} ORDER BY started_at DESC LIMIT 100");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = match value {
+        Some(v) => stmt.query_map(params![v], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>(),
+        None => stmt.query_map([], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>(),
+    };
+    let mut runs: Vec<RunView> = rows?;
     for run in &mut runs {
         fill(conn, run)?;
     }

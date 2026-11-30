@@ -73,7 +73,7 @@ fn start_member(conn: &Connection, run: &RunRow, team_job: &Job, agent: &str, st
         params![id, run.id, step_id, team_job.scope, attempt, team_job.id],
     )?;
     steps::activity(conn, &run.id, Some(&id), "job.started", &format!("{agent} in {}", step.id))?;
-    let mut spec = steps::agent_spec(&run.wf, agent)?;
+    let mut spec = steps::agent_spec(run, agent)?;
     // Members don't ask colleagues: an ask could change files, past the one writer
     spec.colleagues = Vec::new();
     spec.limits = Some(Limits { max_turns: team.limits.max_turns, budget_usd: team.limits.budget_usd, minutes: team.limits.minutes });

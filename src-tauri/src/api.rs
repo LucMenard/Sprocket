@@ -76,17 +76,39 @@ async fn health(State(ctx): State<Arc<Ctx>>) -> Json<serde_json::Value> {
 #[derive(Deserialize)]
 struct WorkflowsQuery {
     offered: Option<bool>,
+    /// `pr`: the workflows offered on pull requests (PR Reviewer), instead of those offered in Tracket
+    #[serde(rename = "for")]
+    for_: Option<String>,
 }
 
 async fn workflows(State(ctx): State<Arc<Ctx>>, Query(q): Query<WorkflowsQuery>) -> Response {
+    let for_prs = match q.for_.as_deref() {
+        None => false,
+        Some("pr") => true,
+        Some(other) => return error(StatusCode::BAD_REQUEST, &format!("`for` is `pr`, not `{other}`")),
+    };
     match workflow::load_all(&ctx.workflows_dir) {
         Ok(list) => {
             let items: Vec<_> = list
                 .workflows
                 .into_iter()
-                // A workflow that runs requests is what Tracket's "Ask an agent" starts, so it is offered too
-                .filter(|w| !q.offered.unwrap_or(false) || w.offer_in_tracket || w.for_requests)
-                .map(|w| json!({ "id": w.id, "name": w.name, "description": w.description, "forRequests": w.for_requests }))
+                .filter(|w| {
+                    if for_prs {
+                        w.offer_for_pull_requests
+                    } else {
+                        // A workflow that runs requests is what Tracket's "Ask an agent" starts, so it is offered too
+                        !q.offered.unwrap_or(false) || w.offer_in_tracket || w.for_requests
+                    }
+                })
+                .map(|w| {
+                    json!({
+                        "id": w.id,
+                        "name": w.name,
+                        "description": w.description,
+                        "forRequests": w.for_requests,
+                        "offerForPullRequests": w.offer_for_pull_requests,
+                    })
+                })
                 .collect();
             Json(json!({ "workflows": items })).into_response()
         }
@@ -97,10 +119,16 @@ async fn workflows(State(ctx): State<Arc<Ctx>>, Query(q): Query<WorkflowsQuery>)
 #[derive(Deserialize)]
 struct RunsQuery {
     ticket: Option<String>,
+    /// A pull request's runs, by its key: `owner/name#412` (encoded `owner%2Fname%23412`)
+    pr: Option<String>,
 }
 
 async fn list_runs(State(ctx): State<Arc<Ctx>>, Query(q): Query<RunsQuery>) -> Response {
-    respond(ctx.engine.runs(q.ticket.as_deref()))
+    match (q.ticket.as_deref(), q.pr.as_deref()) {
+        (Some(_), Some(_)) => error(StatusCode::BAD_REQUEST, "Ask for a ticket's runs or a pull request's, not both"),
+        (_, Some(pr)) => respond(ctx.engine.pull_request_runs(pr)),
+        (ticket, None) => respond(ctx.engine.runs(ticket)),
+    }
 }
 
 async fn tickets(State(ctx): State<Arc<Ctx>>) -> Response {
