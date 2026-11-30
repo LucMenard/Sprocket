@@ -123,6 +123,32 @@ struct RunsQuery {
     pr: Option<String>,
 }
 
+/// A quick read-only question to an agent, outside any run: 201 with it, still being answered.
+async fn ask_question(State(ctx): State<Arc<Ctx>>, Json(q): Json<crate::engine::NewQuestion>) -> Response {
+    match ctx.engine.ask(q) {
+        Ok(q) => (StatusCode::CREATED, Json(q)).into_response(),
+        Err(e) => from_app(e),
+    }
+}
+
+async fn question(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
+    respond(ctx.engine.question(&id))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FollowUp {
+    question: String,
+}
+
+async fn follow_up(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(f): Json<FollowUp>) -> Response {
+    respond(ctx.engine.follow_up(&id, &f.question))
+}
+
+async fn cancel_question(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
+    respond(ctx.engine.cancel_question(&id))
+}
+
 async fn list_runs(State(ctx): State<Arc<Ctx>>, Query(q): Query<RunsQuery>) -> Response {
     match (q.ticket.as_deref(), q.pr.as_deref()) {
         (Some(_), Some(_)) => error(StatusCode::BAD_REQUEST, "Ask for a ticket's runs or a pull request's, not both"),
@@ -229,6 +255,10 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/workflows", get(workflows))
         .route("/v1/runs", get(list_runs).post(start_run))
+        .route("/v1/questions", post(ask_question))
+        .route("/v1/questions/{id}", get(question))
+        .route("/v1/questions/{id}/follow-ups", post(follow_up))
+        .route("/v1/questions/{id}/cancel", post(cancel_question))
         .route("/v1/workflows/{id}/start", post(start_from_webhook))
         .route("/v1/tickets", get(tickets))
         .route("/v1/runs/{id}/show", post(show_run))

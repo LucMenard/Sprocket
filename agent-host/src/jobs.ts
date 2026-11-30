@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { query, type CanUseTool, type HookCallback, type Options, type PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { allowedBashCall } from './bash.ts'
+import { outsideFolder } from './paths.ts'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
 
@@ -59,6 +60,8 @@ export class Jobs {
         return void this.run(message.jobId, message.cwd, message.prompt, message.agent, message.outputSchema)
       case 'job.resume':
         return void this.run(message.jobId, message.cwd, message.prompt, message.agent, message.outputSchema, message.sdkSessionId)
+      case 'job.fork':
+        return void this.run(message.jobId, message.cwd, message.prompt, message.agent, null, message.sdkSessionId, true)
       case 'job.stop':
         return this.running.get(message.jobId)?.abort()
       case 'board.answer':
@@ -96,13 +99,25 @@ export class Jobs {
     }).finally(done)
   }
 
-  private options(jobId: string, cwd: string, agent: AgentSpec, abortController: AbortController, schema: JsonSchema | null, resume?: string): Options {
+  private options(
+    jobId: string,
+    cwd: string,
+    agent: AgentSpec,
+    abortController: AbortController,
+    schema: JsonSchema | null,
+    resume?: string,
+    fork = false,
+  ): Options {
     // A member that isn't the team's writer: only what reads, beside Sprocket's own tools and MCP servers
     // A shell command the agent type lets through (`allowBash`): it only reads, so it is never asked about
     const allowedCommand = (toolName: string, input: unknown) => toolName === 'Bash' && allowedBashCall(input, agent.allowBash)
     const refused = (toolName: string, input: unknown) =>
       agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !isReadOnly(toolName) && !allowedCommand(toolName, input)
+    // A question reads only in its folder: what the code under review asks for elsewhere stays unread
+    const leaves = (toolName: string, input: unknown) => (agent.folderOnly ? outsideFolder(toolName, input, cwd) : null)
     const canUseTool: CanUseTool = async (toolName, input, { signal }) => {
+      const away = leaves(toolName, input)
+      if (away) return { behavior: 'deny', message: away }
       if (refused(toolName, input)) return { behavior: 'deny', message: 'In this team, another member changes files: tell it on the board' }
       if (agent.ask === 'never' || toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, input)) {
         return { behavior: 'allow', updatedInput: input }
@@ -116,6 +131,10 @@ export class Jobs {
     const preToolUse: HookCallback = async (hookInput) => {
       const toolName = 'tool_name' in hookInput ? hookInput.tool_name : ''
       const toolInput = 'tool_input' in hookInput ? hookInput.tool_input : undefined
+      const away = leaves(toolName, toolInput)
+      if (away) {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: away } }
+      }
       if (refused(toolName, toolInput)) {
         return {
           hookSpecificOutput: {
@@ -158,19 +177,27 @@ export class Jobs {
       // The board and ask_agent are our own MCP server, in this process
       ...(needsServer(agent) ? { mcpServers: { [BOARD_SERVER]: boardServer(jobId, agent, this.board) } } : {}),
       // No MCP server listed: the user's aren't even loaded, which also saves their context
-      ...(agent.mcp.length ? {} : needsServer(agent) ? { strictMcpConfig: true } : { disallowedTools: ['mcp__*'] }),
+      // A question doesn't even start the folder's or the user's MCP servers
+      ...(agent.mcp.length
+        ? {}
+        : agent.folderOnly
+          ? { strictMcpConfig: true, disallowedTools: ['mcp__*'] }
+          : needsServer(agent)
+            ? { strictMcpConfig: true }
+            : { disallowedTools: ['mcp__*'] }),
       ...(agent.instructions
         ? { systemPrompt: { type: 'preset', preset: 'claude_code', append: agent.instructions } }
         : {}),
       hooks: { PreToolUse: [{ hooks: [preToolUse] }] },
       ...(schema ? { outputFormat: { type: 'json_schema', schema } } : {}),
       ...(agent.limits ? { maxTurns: agent.limits.maxTurns, maxBudgetUsd: agent.limits.budgetUsd } : {}),
-      ...(resume ? { resume } : {}),
+      // A fork starts a session of its own from a copy: the job it comes from keeps its session as it was
+      ...(resume ? { resume, ...(fork ? { forkSession: true } : {}) } : {}),
       stderr: (line) => process.stderr.write(`[${jobId}] ${line}\n`),
     }
   }
 
-  private async run(jobId: string, cwd: string, prompt: string, agent: AgentSpec, schema: JsonSchema | null, resume?: string) {
+  private async run(jobId: string, cwd: string, prompt: string, agent: AgentSpec, schema: JsonSchema | null, resume?: string, fork = false) {
     if (this.running.has(jobId)) return
     const abortController = new AbortController()
     this.running.set(jobId, abortController)
@@ -190,7 +217,7 @@ export class Jobs {
         }, 5000)
       : undefined
     try {
-      for await (const message of query({ prompt, options: this.options(jobId, cwd, agent, abortController, schema, resume) })) {
+      for await (const message of query({ prompt, options: this.options(jobId, cwd, agent, abortController, schema, resume, fork) })) {
         if (!started && message.type === 'system' && message.subtype === 'init') {
           started = true
           this.send({ type: 'job.started', jobId, sdkSessionId: message.session_id })

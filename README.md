@@ -104,6 +104,10 @@ Windows only for now.
   | `GET /v1/tickets` | Each ticket's latest run in a few words: state, the oldest pending approval (id, kind, summary), the failed step, how many jobs work |
   | `GET /v1/runs?ticket=SIS-244` | Runs (of a ticket), newest first, with jobs, pending approvals and the board's notes |
   | `GET /v1/runs?pr=owner%2Fname%23412` | A pull request's runs, newest first, the same way |
+  | `POST /v1/questions` | `{agentType, question, context?, folder?, pullRequest?, ticket?, fromJob?, askedBy?}`: a quick read-only question to an agent, outside any run; 201 with it, being answered. `fromJob` asks a run's agent job about its work, in a fork of its session and its run's folder |
+  | `GET /v1/questions/{id}` | `{state, turns: [{question, answer}], costUsd, error, …}`; `answer` grows while the agent works |
+  | `POST /v1/questions/{id}/follow-ups` | `{question}`: asked in the same session once the last answer is in |
+  | `POST /v1/questions/{id}/cancel` | Stops the answer being written |
   | `GET /v1/runs/{id}/findings` | `{findings}`: what the run's reviewing steps reported. Lists of runs carry only `findingCount` |
   | `POST /v1/runs/{id}/notes` | `{body, to?, by}`: a person's note on the run's board; 201 with the note |
   | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy, request?}`; 201 with the run, 409 at the workflow's limit. A workflow with `forRequests` needs `request`, which its steps read as `{{ request }}`. `folder` must be the top of a git working tree on this computer (it is resolved, and kept resolved). Instead of `ticket`, `pullRequest: {repo, number, title, url, headSha, baseRef}` runs a workflow offered for pull requests on a checkout of one (see below) |
@@ -130,6 +134,12 @@ Windows only for now.
   never applied by itself. The *Review a pull request* example runs the code and security reviewers side by side on a
   pull request, then a small `summarizer` sums the review up; copy it and `agents/summarizer.yaml` into an existing
   folder to get them.
+- **Questions.** A quick question to an agent type about some code, outside any run (PR Reviewer's Explain): one
+  session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
+  board, and only your user settings (never the folder's settings, hooks or `CLAUDE.md`). Each turn stops at 30 agent
+  turns, $2 or 10 minutes; four questions are answered at once. Follow-ups continue the same session. A question about
+  a run's job forks that job's session, so the agent knows why it did what it did, and leaves the job's own session
+  as it was.
 - **Shell commands without asking.** An agent type's `allowBash` lists commands it runs without asking, whatever its
   policy: `git diff *` (a last `*` is any arguments). Only plain words match: a command with quotes, globs, `~`, `$`,
   joins, pipes or redirections, a path out of the folder (absolute, or with `..`), or an option that writes a file,

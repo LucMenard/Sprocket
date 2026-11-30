@@ -380,7 +380,14 @@ PR Reviewer, a second companion app, reviews GitHub pull requests with Sprocket'
   in `findings` with the job, the agent type and the pull request's head, and merges reports of the same title at the
   same place when it lists them, skipping superseded jobs (a retry that resumes a session takes its findings along).
   One run's view carries them and lists carry `findingCount`; `GET /v1/runs/{id}/findings` returns them alone. The *Review a pull request* workflow and the `summarizer` agent type ship with it. Protocol 7.
-- **S3:** quick questions outside any run, for "Explain".
+- **S3, done:** questions outside any run (`engine/questions.rs`, tables `questions` and `question_turns`). The host
+  knows each turn of a question as a job, `<question id>~<turn>` (a stopped turn's late messages can't touch the
+  next), so `job.start`, `job.resume` (a follow-up) and a new
+  `job.fork` (a question about a job, with `forkSession`) serve it; `Engine::on_host` gives a question's messages to
+  `questions` before the run engine. The spec is fixed whatever the agent type says: reading tools, policy *Never*,
+  read-only, reads only inside the folder (`folderOnly`, `agent-host/src/paths.ts`), user settings only, no MCP server
+  started, no board, limits. A fork that reports the job's own session id is stopped. Not yet checked against a real
+  session: whether a resumed turn's cost is its own or the session's total (the engine adds them up). Protocol 9 (8 is "Talk with a step's agent").
 
 ## Open decisions
 

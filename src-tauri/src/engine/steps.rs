@@ -386,6 +386,7 @@ pub fn agent_spec(run: &RunRow, agent_id: &str) -> Result<AgentSpec> {
         allow_bash: a.allow_bash.clone(),
         // Set by the step that starts it (`findings: true`)
         findings: false,
+        folder_only: false,
         // Nor do its `.claude/` settings, hooks and CLAUDE.md load
         user_settings_only: on_pr,
     })
