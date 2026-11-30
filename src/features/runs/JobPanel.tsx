@@ -54,8 +54,10 @@ export function RunEndsPanel({ run, which }: { run: Run; which: 'trigger' | 'end
         rows={[
           ['Started by', run.startedBy],
           ['Started', when(run.startedAt)],
-          ['Ticket', run.ticket ? `${run.ticket.key} ${run.ticket.title}` : 'None: it works on the folder'],
-          [run.ticket ? 'Worktree' : 'Folder', <span key="v" className="text-xs break-all ct-mono">{run.folder}</span>],
+          run.pullRequest
+            ? ['Pull request', `${run.pullRequest.repo}#${run.pullRequest.number} ${run.pullRequest.title}`]
+            : ['Ticket', run.ticket ? `${run.ticket.key} ${run.ticket.title}` : 'None: it works on the folder'],
+          [run.ticket ? 'Worktree' : run.pullRequest ? 'Checkout' : 'Folder', <span key="v" className="text-xs break-all ct-mono">{run.folder}</span>],
         ]}
       />
     </div>

@@ -3,9 +3,18 @@ export function folderName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || path
 }
 
-/** What a run works on, in a word: its ticket's key, or its folder's name when it has no ticket. */
-export function workLabel(run: { ticket: { key: string } | null; folder: string }): string {
-  return run.ticket?.key ?? folderName(run.folder)
+type WorksOn = { ticket: { key: string; title: string } | null; pullRequest?: { repo: string; number: number; title: string } | null; folder: string }
+
+/** What a run works on, in a word: its ticket's key, its pull request (`shop#412`), else its folder's name. */
+export function workLabel(run: WorksOn): string {
+  if (run.ticket) return run.ticket.key
+  if (run.pullRequest) return `${run.pullRequest.repo.split('/').at(-1)}#${run.pullRequest.number}`
+  return folderName(run.folder)
+}
+
+/** The title of what a run works on: its ticket's or its pull request's; none for a folder. */
+export function workTitle(run: WorksOn): string | null {
+  return run.ticket?.title ?? run.pullRequest?.title ?? null
 }
 
 /** What started a run, as the trigger node says it. */
@@ -16,6 +25,7 @@ export function startedFrom(run: { startedBy: string; parentRun: string | null }
   if (by === 'Webhook') return 'Started by its webhook'
   if (by.startsWith('After ')) return `Started after ${by.slice(6)}`
   if (by === 'You, in Sprocket' || by === 'Sprocket') return 'Started in Sprocket'
+  if (by.startsWith('PR Reviewer')) return 'Started from PR Reviewer'
   return 'Started from Tracket'
 }
 

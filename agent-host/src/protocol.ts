@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 5
+export const PROTOCOL = 6
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -24,6 +24,10 @@ export interface AgentSpec {
   readOnly: boolean
   /** In a team step: wait_for_note, and finish for the lead */
   team: { lead: boolean; members: string[] } | null
+  /** Shell commands it runs without asking, whatever its policy (`git diff *`); see bash.ts */
+  allowBash: string[]
+  /** Load only the user's Claude Code settings, not the folder's: a pull request's checkout is someone else's code */
+  userSettingsOnly: boolean
 }
 
 export type BoardAccess = 'off' | 'read' | 'post'

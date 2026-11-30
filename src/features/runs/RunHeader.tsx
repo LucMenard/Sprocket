@@ -13,7 +13,7 @@ export function RunHeader({ run }: { run: Run }) {
   const done = () => queryClient.invalidateQueries({ queryKey: ['runs'] })
   const cancel = useMutation({ mutationFn: () => api.cancelRun(run.id), onSettled: done })
   const again = useMutation({
-    mutationFn: () => api.startRun({ workflow: run.workflowId, ticket: run.ticket, folder: run.folder, startedBy: 'Sprocket', request: run.request ?? undefined }),
+    mutationFn: () => api.startRun({ workflow: run.workflowId, ticket: run.ticket, pullRequest: run.pullRequest, folder: run.folder, startedBy: 'Sprocket', request: run.request ?? undefined }),
     onSuccess: (next) => select(next.id),
     onSettled: done,
   })
@@ -37,6 +37,11 @@ export function RunHeader({ run }: { run: Run }) {
         {run.ticket?.url && (
           <button type="button" className="ct-btn" onClick={() => void openUrl(run.ticket!.url)}>
             Open in Jira
+          </button>
+        )}
+        {run.pullRequest && (
+          <button type="button" className="ct-btn" onClick={() => void openUrl(run.pullRequest!.url)}>
+            Open on GitHub
           </button>
         )}
         <button type="button" className="ct-btn" disabled={again.isPending || active} onClick={() => again.mutate()}>
@@ -76,6 +81,18 @@ export function RunFacts({ run }: { run: Run }) {
             <span className="font-semibold ct-mono">{run.ticket.key}</span>
           )}
           <span className="truncate">{run.ticket.title}</span>
+        </span>
+      ) : run.pullRequest ? (
+        <span className="flex min-w-0 items-center gap-1.5" title={`${run.pullRequest.headSha} into ${run.pullRequest.baseRef}`}>
+          <span className="text-ct-text-3">Pull request</span>
+          <button
+            type="button"
+            className="inline-flex min-h-8 items-center font-semibold text-ct-text underline underline-offset-2 ct-mono hover:underline"
+            onClick={() => void openUrl(run.pullRequest!.url)}
+          >
+            {run.pullRequest.repo}#{run.pullRequest.number}
+          </button>
+          <span className="truncate">{run.pullRequest.title}</span>
         </span>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5" title={run.folder}>

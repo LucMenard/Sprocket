@@ -55,6 +55,10 @@ pub struct FileAgent {
     /// Whether it may ask other agent types a question (`ask_agent`). Yes when left out
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub colleagues: bool,
+    /// Shell commands it runs without asking, whatever its policy: `git diff *` (`*` is any arguments). A command
+    /// joined to another, redirected or substituted never matches, and is asked about as usual
+    #[serde(default, rename = "allowBash", skip_serializing_if = "Vec::is_empty")]
+    pub allow_bash: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -84,6 +88,9 @@ pub struct AgentType {
     /// May ask other agent types a question
     #[serde(default = "yes")]
     pub colleagues: bool,
+    /// Shell commands it runs without asking (`git diff *`)
+    #[serde(default)]
+    pub allow_bash: Vec<String>,
     /// True for a shared agent type (agents/<id>.yaml), false for one defined in a workflow file
     #[serde(default)]
     pub shared: bool,
@@ -101,6 +108,7 @@ impl AgentType {
             instructions: a.instructions,
             board: a.board,
             colleagues: a.colleagues,
+            allow_bash: a.allow_bash,
             shared,
         }
     }
@@ -115,6 +123,7 @@ impl AgentType {
             instructions: self.instructions.clone().filter(|i| !i.trim().is_empty()),
             board: self.board,
             colleagues: self.colleagues,
+            allow_bash: self.allow_bash.clone(),
         }
     }
 }

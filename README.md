@@ -100,15 +100,31 @@ Windows only for now.
   | --- | --- |
   | `GET /v1/health` | Version and the agent host's state |
   | `GET /v1/workflows?offered=true` | Workflows offered in Tracket (and those that run requests), with `forRequests` |
+  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (PR Reviewer) |
   | `GET /v1/tickets` | Each ticket's latest run in a few words: state, the oldest pending approval (id, kind, summary), the failed step, how many jobs work |
   | `GET /v1/runs?ticket=SIS-244` | Runs (of a ticket), newest first, with jobs, pending approvals and the board's notes |
+  | `GET /v1/runs?pr=owner%2Fname%23412` | A pull request's runs, newest first, the same way |
   | `POST /v1/runs/{id}/notes` | `{body, to?, by}`: a person's note on the run's board; 201 with the note |
-  | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy, request?}`; 201 with the run, 409 at the workflow's limit. A workflow with `forRequests` needs `request`, which its steps read as `{{ request }}`. `folder` must be the top of a git working tree on this computer (it is resolved, and kept resolved) |
+  | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy, request?}`; 201 with the run, 409 at the workflow's limit. A workflow with `forRequests` needs `request`, which its steps read as `{{ request }}`. `folder` must be the top of a git working tree on this computer (it is resolved, and kept resolved). Instead of `ticket`, `pullRequest: {repo, number, title, url, headSha, baseRef}` runs a workflow offered for pull requests on a checkout of one (see below) |
   | `POST /v1/runs/{id}/show` | Brings Sprocket's window up on the run |
   | `POST /v1/approvals/{id}` | `{decision: "approve" or "reject", reason?, by?}`; 409 if already decided |
   | `POST /v1/runs/{id}/cancel?by=` | Stops the agents and expires the approvals; closes a failed run |
   | `POST /v1/jobs/{id}/retry` | A failed or interrupted step again (resumes the session if there is one) |
 
+- **Pull requests.** A workflow with `offerForPullRequests: true` (Offer it on pull requests, on its Start node) can
+  run on a GitHub pull request instead of a ticket: PR Reviewer starts it on a checkout of the pull request's head,
+  with the base branch fetched as `origin/<baseRef>`. Its steps read `{{ pr.repo }}`, `{{ pr.number }}`,
+  `{{ pr.title }}`, `{{ pr.url }}`, `{{ pr.headSha }}` and `{{ pr.baseRef }}`. That checkout is someone else's code,
+  so its agents load only your user settings: its `.claude/` settings, hooks and `CLAUDE.md` don't load. Your own
+  allow rules don't skip the ask either: anything but reading goes to the agent type's policy, and an agent type set
+  to *Never* asks like *Before writes*. `url` must be the pull request's github.com link. Tracket doesn't list these
+  runs.
+- **Shell commands without asking.** An agent type's `allowBash` lists commands it runs without asking, whatever its
+  policy: `git diff *` (a last `*` is any arguments). Only plain words match: a command with quotes, globs, `~`, `$`,
+  joins, pipes or redirections, a path out of the folder (absolute, or with `..`), or an option that writes a file,
+  runs a program or reads outside the folder (`--output`, `-O`, `--no-index`, `--contents`, external diff) never
+  matches and is asked about as usual. The code and security reviewers allow `git diff`, `git log`, `git show` and `git blame`; an
+  agents folder made before this keeps its files, so add the list to them by hand.
 - **Workflows** are read from `%APPDATA%\com.sprocket.app\workflows\*.yaml`, and **agent types** from
   `%APPDATA%\com.sprocket.appgents\*.yaml`. A workflow's steps use the shared agent types. A workflow file may
   still define its own under `agents:`, and those win for that workflow. On first start the folders get

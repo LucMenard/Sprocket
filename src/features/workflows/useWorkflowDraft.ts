@@ -8,6 +8,7 @@ export function draftOf(w: Workflow): WorkflowDraft {
     name: w.name,
     description: w.description,
     offerInTracket: w.offerInTracket,
+    offerForPullRequests: w.offerForPullRequests ?? false,
     forRequests: w.forRequests,
     maxParallelRuns: w.maxParallelRuns,
     board: w.board,

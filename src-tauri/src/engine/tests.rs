@@ -75,6 +75,7 @@ impl World {
             .start_run(StartRun {
                 workflow: "fix-a-bug".into(),
                 ticket: Some(TicketRef { key: "SIS-244".into(), title: "Fix it".into(), url: "https://x/browse/SIS-244".into() }),
+                pull_request: None,
                 folder: self.folder.clone(),
                 started_by: "Luc".into(),
                 request: None,
@@ -224,6 +225,7 @@ fn starting_checks_the_ticket_the_folder_and_the_limit() {
             .start_run(StartRun {
                 workflow: "fix-a-bug".into(),
                 ticket: Some(TicketRef { key: key.into(), title: "t".into(), url: "u".into() }),
+                pull_request: None,
                 folder: folder.into(),
                 started_by: "Luc".into(),
                 request: None,
@@ -253,6 +255,7 @@ fn the_worktree_folder_is_kept_resolved() {
         .start_run(StartRun {
             workflow: "fix-a-bug".into(),
             ticket: Some(TicketRef { key: "SIS-9".into(), title: "t".into(), url: "u".into() }),
+            pull_request: None,
             folder: format!("{}/workflows/..", w.folder),
             started_by: "Luc".into(),
             request: None,
@@ -359,6 +362,7 @@ impl World {
             .start_run(StartRun {
                 workflow: id.into(),
                 ticket: Some(TicketRef { key: "SIS-245".into(), title: "Many files".into(), url: "u".into() }),
+                pull_request: None,
                 folder: self.folder.clone(),
                 started_by: "Luc".into(),
                 request: None,
@@ -964,6 +968,7 @@ fn a_request_reaches_the_prompts_and_templates_and_is_required() {
         w.engine.start_run(StartRun {
             workflow: "ask-an-agent".into(),
             ticket: Some(TicketRef { key: "SIS-7".into(), title: "Slow page".into(), url: "u".into() }),
+            pull_request: None,
             folder: w.folder.clone(),
             started_by: "Luc".into(),
             request: request.map(String::from),
@@ -985,6 +990,7 @@ fn a_request_reaches_the_prompts_and_templates_and_is_required() {
     let run = w.engine.start_run(StartRun {
         workflow: "echo".into(),
         ticket: Some(TicketRef { key: "SIS-8".into(), title: "t".into(), url: "u".into() }),
+        pull_request: None,
         folder: w.folder.clone(),
         started_by: "Luc".into(),
         request: Some("rename foo".into()),
@@ -1060,6 +1066,7 @@ fn live_team() {
         .start_run(StartRun {
             workflow: "pair".into(),
             ticket: Some(TicketRef { key: "SIS-1".into(), title: "Live team".into(), url: "u".into() }),
+            pull_request: None,
             folder: dir.path().display().to_string(),
             started_by: "test".into(),
             request: None,
@@ -1238,6 +1245,7 @@ impl World {
             .start_run(StartRun {
                 workflow: id.into(),
                 ticket: Some(TicketRef { key: "SIS-300".into(), title: "The story".into(), url: "https://x/browse/SIS-300".into() }),
+                pull_request: None,
                 folder: folder.into(),
                 started_by: "Luc".into(),
                 request: None,
@@ -1573,3 +1581,5 @@ fn a_switch_with_no_case_for_its_value_and_no_default_fails() {
     let switch = view.jobs.iter().find(|j| j.kind == "switch").unwrap();
     assert_eq!(switch.error.as_deref(), Some("No case for \"question\", and no default (cases: bug, feature)"));
 }
+
+mod pull_requests;

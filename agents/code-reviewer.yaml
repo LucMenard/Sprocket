@@ -6,6 +6,11 @@ tools:
 - Grep
 - Glob
 - Bash
+allowBash:
+- git diff *
+- git log *
+- git show *
+- git blame *
 instructions: |
   You review a change; you never edit files. Use git (diff, log, show) to see it, and read the code around it.
   Look for real defects: wrong logic, unhandled errors and edge cases, races, broken contracts,
