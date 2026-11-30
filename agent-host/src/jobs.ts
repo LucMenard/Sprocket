@@ -1,7 +1,7 @@
 // One Agent SDK session per job. The policy of the job's agent type decides which tool calls are
 // sent to the core as tool asks.
 import { randomUUID } from 'node:crypto'
-import { query, type CanUseTool, type HookCallback, type Options, type PermissionResult } from '@anthropic-ai/claude-agent-sdk'
+import { query, type CanUseTool, type HookCallback, type Options, type PermissionResult, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
 
@@ -38,8 +38,57 @@ export interface HostConfig {
 
 type Send = (message: HostMessage) => void
 
+/** What the person says to a job's agent, the first prompt included: the session's input, as a stream so more can come. */
+export class Inbox implements AsyncIterable<SDKUserMessage> {
+  private readonly queue: SDKUserMessage[] = []
+  private wake: (() => void) | null = null
+  private closed = false
+
+  constructor(prompt: string) {
+    this.queue.push(Inbox.message(prompt, 'later'))
+  }
+
+  static message(text: string, priority: 'next' | 'later'): SDKUserMessage {
+    return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, priority }
+  }
+
+  get open() {
+    return !this.closed
+  }
+
+  /** False once closed: the message wasn't taken. */
+  push(text: string): boolean {
+    if (this.closed) return false
+    this.queue.push(Inbox.message(text, 'next'))
+    this.wake?.()
+    return true
+  }
+
+  /** Ends the input, so the session ends; returns what the session hadn't read yet. */
+  close(): string[] {
+    this.closed = true
+    const unread = this.queue.splice(0).map((m) => (typeof m.message.content === 'string' ? m.message.content : ''))
+    this.wake?.()
+    return unread
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    while (true) {
+      const next = this.queue.shift()
+      if (next) {
+        yield next
+        continue
+      }
+      if (this.closed) return
+      await new Promise<void>((resolve) => (this.wake = resolve))
+      this.wake = null
+    }
+  }
+}
+
 export class Jobs {
   private readonly running = new Map<string, AbortController>()
+  private readonly inboxes = new Map<string, Inbox>()
   private readonly asks = new Map<string, (result: PermissionResult) => void>()
   /** Tool asks waiting for a person, by job: a team member's time limit doesn't run meanwhile */
   private readonly asking = new Map<string, number>()
@@ -60,6 +109,8 @@ export class Jobs {
         return void this.run(message.jobId, message.cwd, message.prompt, message.agent, message.outputSchema, message.sdkSessionId)
       case 'job.stop':
         return this.running.get(message.jobId)?.abort()
+      case 'job.say':
+        return this.say(message.jobId, message.text)
       case 'board.answer':
       case 'colleague.answer':
         return this.board.answer(message.requestId, { text: message.text, error: message.error })
@@ -73,6 +124,16 @@ export class Jobs {
         )
       }
     }
+  }
+
+  /** Hands a person's message to a running job's agent, and shows it in its transcript; too late, the core hears so. */
+  private say(jobId: string, text: string) {
+    const inbox = this.inboxes.get(jobId)
+    if (!inbox?.push(text)) {
+      this.send({ type: 'job.sayMissed', jobId, text })
+      return
+    }
+    this.send({ type: 'job.message', jobId, message: { ...Inbox.message(text, 'next'), sprocket: 'you' } })
   }
 
   /** Stops every job, for when the core goes away. */
@@ -162,6 +223,9 @@ export class Jobs {
     if (this.running.has(jobId)) return
     const abortController = new AbortController()
     this.running.set(jobId, abortController)
+    // Streaming input: the person can say more while it works
+    const inbox = new Inbox(prompt)
+    this.inboxes.set(jobId, inbox)
     let started = false
     let ended = false
     // A team member's minutes: counted while it works, not while a person is asked something
@@ -178,14 +242,19 @@ export class Jobs {
         }, 5000)
       : undefined
     try {
-      for await (const message of query({ prompt, options: this.options(jobId, cwd, agent, abortController, schema, resume) })) {
+      for await (const message of query({ prompt: inbox, options: this.options(jobId, cwd, agent, abortController, schema, resume) })) {
         if (!started && message.type === 'system' && message.subtype === 'init') {
           started = true
           this.send({ type: 'job.started', jobId, sdkSessionId: message.session_id })
         }
         this.send({ type: 'job.message', jobId, message })
         if (message.type === 'result') {
+          // A message the person sent is still to be answered: that turn's result is the one that ends the job
+          if ((message.queued_turn_count ?? 0) > 0 && inbox.open) continue
+          if (ended) continue
           ended = true
+          // Nothing more goes in, so the session ends; what it hadn't read yet goes back to the core, after the end
+          const unread = inbox.close()
           const ok = message.subtype === 'success'
           this.send({
             type: 'job.ended',
@@ -196,6 +265,7 @@ export class Jobs {
             ...(ok && message.structured_output !== undefined ? { data: message.structured_output } : {}),
             ...(ok ? {} : { error: message.subtype }),
           })
+          for (const text of unread) this.send({ type: 'job.sayMissed', jobId, text })
         }
       }
       // The session ended without a result: the job must still end, or it would hold its run forever
@@ -208,6 +278,8 @@ export class Jobs {
       if (!ended) this.endWithoutResult(jobId, abortController, timedOut, String(error))
     } finally {
       if (clock) clearInterval(clock)
+      inbox.close()
+      this.inboxes.delete(jobId)
       this.asking.delete(jobId)
       this.running.delete(jobId)
     }

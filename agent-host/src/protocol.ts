@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 5
+export const PROTOCOL = 6
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -35,6 +35,8 @@ export type CoreMessage =
   | { type: 'job.start'; jobId: string; cwd: string; prompt: string; agent: AgentSpec; outputSchema: JsonSchema | null }
   | { type: 'job.resume'; jobId: string; cwd: string; sdkSessionId: string; prompt: string; agent: AgentSpec; outputSchema: JsonSchema | null }
   | { type: 'job.stop'; jobId: string }
+  /** A person's message to a running job's agent: it reads it at its next turn */
+  | { type: 'job.say'; jobId: string; text: string }
   | { type: 'tool.answer'; askId: string; behavior: 'allow' | 'deny'; message?: string }
   | { type: 'board.answer'; requestId: string; text: string; error: boolean }
   | { type: 'colleague.answer'; requestId: string; text: string; error: boolean }
@@ -55,6 +57,8 @@ export type HostMessage =
       data?: unknown
     }
   | { type: 'tool.ask'; askId: string; jobId: string; toolName: string; input: unknown }
+  /** job.say came after the job had ended (or for a job this host doesn't run): the core resumes the session instead */
+  | { type: 'job.sayMissed'; jobId: string; text: string }
   | { type: 'board.post'; requestId: string; jobId: string; message: string; to?: string }
   | { type: 'board.read'; requestId: string; jobId: string; since?: number }
   | { type: 'colleague.ask'; requestId: string; jobId: string; agentType: string; question: string }

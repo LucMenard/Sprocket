@@ -60,6 +60,9 @@ Windows only for now.
     the same worktree, and its answer comes back to the agent. The workflow says who may be asked (the agent types
     its steps use, by default) and how many times a step may ask (3); an agent type can be kept from asking. The
     asked one can't ask in turn. Runs shows each step's asks, with the question, the answer and the session.
+  - You can **talk with a step's agent** from its panel. While it works, your message reaches it at its next turn.
+    Once the step is over, its session picks up again to answer you, as a chat beside the step: the run doesn't
+    wait for it, and the step keeps its output.
 - **Screens**, laid out like the mockup (canvas "Task & Agent Tracker", page V2) in Tracket's look:
   - Overview: counters, "Waiting on you" (approve, or reject with a reason), runs with their step dots, the agents
     at work and the recent events.

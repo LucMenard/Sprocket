@@ -83,6 +83,12 @@ pub async fn cancel_run(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
     ctx.engine.cancel_run(&id, "Sprocket")
 }
 
+/// A message from you to a step's agent, while it works or after.
+#[tauri::command]
+pub async fn say_to_job(ctx: State<'_, Arc<Ctx>>, id: String, text: String) -> Result<()> {
+    ctx.engine.say_to_job(&id, &text)
+}
+
 #[tauri::command]
 pub async fn retry_job(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
     ctx.engine.retry_job(&id)

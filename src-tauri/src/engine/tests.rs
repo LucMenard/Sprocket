@@ -1573,3 +1573,117 @@ fn a_switch_with_no_case_for_its_value_and_no_default_fails() {
     let switch = view.jobs.iter().find(|j| j.kind == "switch").unwrap();
     assert_eq!(switch.error.as_deref(), Some("No case for \"question\", and no default (cases: bug, feature)"));
 }
+
+// ---- Talking with a step's agent ----
+
+impl World {
+    fn said(&self) -> Vec<(String, String)> {
+        self.fake
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|m| match m {
+                CoreMessage::JobSay { job_id, text } => Some((job_id.clone(), text.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The id, session and prompt of the last job.resume sent to the host.
+    fn last_resume(&self) -> Option<(String, String, String)> {
+        self.fake.sent.lock().unwrap().iter().rev().find_map(|m| match m {
+            CoreMessage::JobResume { job_id, sdk_session_id, prompt, .. } => Some((job_id.clone(), sdk_session_id.clone(), prompt.clone())),
+            _ => None,
+        })
+    }
+}
+
+#[test]
+fn a_message_reaches_a_working_agent_and_after_its_step_resumes_its_session() {
+    let w = world();
+    let run = w.start();
+    let (plan, _) = w.last_start();
+    w.host(json!({"type": "job.started", "jobId": plan, "sdkSessionId": "s-plan"}));
+
+    // While it works: into its session
+    w.engine.say_to_job(&plan, "  Keep it small  ").unwrap();
+    assert_eq!(w.said(), [(plan.clone(), "Keep it small".to_string())]);
+    assert!(w.engine.say_to_job(&plan, "   ").is_err());
+
+    // Once over: a chat on its session; the run moves on as before
+    w.end(&plan, "1. change foo");
+    assert_eq!(w.run(&run.id).state, "waiting");
+    w.engine.say_to_job(&plan, "Why foo?").unwrap();
+    let (chat, session, prompt) = w.last_resume().expect("a chat");
+    assert_eq!(session, "s-plan");
+    assert!(prompt.ends_with("Why foo?"));
+    let view = w.run(&run.id);
+    assert_eq!(view.state, "waiting");
+    let job = view.jobs.iter().find(|j| j.id == chat).unwrap();
+    assert_eq!((job.kind.as_str(), job.step_id.as_str(), job.parent_job.as_deref()), ("chat", "plan~you", Some(plan.as_str())));
+
+    // While the chat goes on, more goes into it; asking on the chat itself is the same
+    w.host(json!({"type": "job.started", "jobId": chat, "sdkSessionId": "s-chat"}));
+    w.engine.say_to_job(&chat, "And bar?").unwrap();
+    assert_eq!(w.said().last().unwrap(), &(chat.clone(), "And bar?".to_string()));
+
+    // The chat ends: the step keeps its output, the run stays where it was
+    w.end(&chat, "Because");
+    let view = w.run(&run.id);
+    assert_eq!(view.state, "waiting");
+    assert_eq!(view.jobs.iter().find(|j| j.id == plan).unwrap().output.as_deref(), Some("1. change foo"));
+    assert_eq!(view.jobs.iter().find(|j| j.id == chat).unwrap().state, "done");
+
+    // The next chat goes on from where the last one left the session
+    w.engine.say_to_job(&plan, "Thanks").unwrap();
+    assert_eq!(w.last_resume().unwrap().1, "s-chat");
+}
+
+#[test]
+fn a_message_the_host_got_too_late_becomes_a_chat_and_chats_never_touch_the_run() {
+    let w = world();
+    let run = w.start();
+    let (plan, _) = w.last_start();
+    w.host(json!({"type": "job.started", "jobId": plan, "sdkSessionId": "s-plan"}));
+    w.end(&plan, "1. change foo");
+    w.host(json!({"type": "job.sayMissed", "jobId": plan, "text": "Too late?"}));
+    let (chat, _, prompt) = w.last_resume().expect("a chat");
+    assert!(prompt.ends_with("Too late?"));
+
+    // The host going away cuts the chat off; a gate keeps its run waiting, as before
+    w.engine.on_host(HostEvent::Exited);
+    let view = w.run(&run.id);
+    assert_eq!(view.jobs.iter().find(|j| j.id == chat).unwrap().state, "interrupted");
+    assert_eq!(view.state, "waiting");
+
+    // A gate can't be talked to, nor a step without a host
+    let gate = view.jobs.iter().find(|j| j.kind == "approval").unwrap().id.clone();
+    assert!(w.engine.say_to_job(&gate, "hi").is_err());
+    w.fake.down.store(true, Ordering::SeqCst);
+    assert!(w.engine.say_to_job(&plan, "hi").is_err());
+}
+
+#[test]
+fn a_chat_on_a_finished_run_leaves_it_passed() {
+    let w = world();
+    let run = w.start();
+    let (plan, _) = w.last_start();
+    w.host(json!({"type": "job.started", "jobId": plan, "sdkSessionId": "s-plan"}));
+    w.end(&plan, "plan");
+    let gate = w.run(&run.id).approvals[0].id.clone();
+    w.engine.decide(&gate, true, None, "Luc").unwrap();
+    let (build, _) = w.last_start();
+    w.end(&build, "PR");
+    assert_eq!(w.run(&run.id).state, "passed");
+
+    w.engine.say_to_job(&plan, "One more thing").unwrap();
+    let (chat, _, _) = w.last_resume().unwrap();
+    // It asks before a tool: an approval, but the run stays passed
+    w.host(json!({"type": "tool.ask", "askId": "a1", "jobId": chat, "toolName": "Edit", "input": {}}));
+    assert_eq!(w.run(&run.id).state, "passed");
+    w.host(json!({"type": "job.ended", "jobId": chat, "result": "stopped", "output": null, "costUsd": null}));
+    let view = w.run(&run.id);
+    assert_eq!((view.state.as_str(), view.jobs.iter().find(|j| j.id == chat).unwrap().state.as_str()), ("passed", "stopped"));
+    assert!(view.approvals.is_empty());
+}
