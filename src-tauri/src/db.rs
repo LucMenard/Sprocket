@@ -228,6 +228,13 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX agent_proposals_by_agent ON agent_proposals (agent, created_at DESC);
     "#,
+    // 15: an applied proposal can be restored. The agent type's file as applying it left it (to tell whether it was
+    // edited since), and who restored it and when
+    r#"
+    ALTER TABLE agent_proposals ADD COLUMN applied TEXT;
+    ALTER TABLE agent_proposals ADD COLUMN restored_by TEXT;
+    ALTER TABLE agent_proposals ADD COLUMN restored_at TEXT;
+    "#,
 ];
 
 /// The time as SQLite writes it everywhere: `2026-11-25T09:30:00.123Z`.

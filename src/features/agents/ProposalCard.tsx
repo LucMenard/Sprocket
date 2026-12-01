@@ -1,21 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type AppError, type Proposal } from '@/lib/api'
+import { api, type AppError, type DiffLine, type Proposal } from '@/lib/api'
 import { when } from '@/lib/format'
-
-/** After a decision: the proposals, the signals they used up, and the agent type's file. */
-function useReload() {
-  const queryClient = useQueryClient()
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: ['runs'] })
-    void queryClient.invalidateQueries({ queryKey: ['agents'] })
-    void queryClient.invalidateQueries({ queryKey: ['workflows'] })
-  }
-}
+import { useReload } from './useReload'
 
 /** The change to the instructions, line by line: what goes in red, what comes in green. */
-function Diff({ proposal }: { proposal: Proposal }) {
-  const lines = proposal.change?.diff ?? []
+export function Diff({ lines }: { lines: DiffLine[] }) {
   return (
     <div className="overflow-x-auto rounded-md bg-ct-surface py-1.5 text-xs ct-mono" role="group" aria-label="Change to the instructions">
       {lines.map((line, i) => (
@@ -97,7 +87,7 @@ export function ProposalCard({ proposal, onOpenRun }: { proposal: Proposal; onOp
           onChange={(e) => setText(e.target.value)}
         />
       ) : (
-        <Diff proposal={proposal} />
+        <Diff lines={change.diff} />
       )}
       {change.description && (
         <p className="text-[13px]">

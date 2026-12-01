@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::signals::{self, Signal};
+use super::signals::{self, BeforeAfter, Signal};
 use super::steps::{new_id, Out};
 use crate::agent::{self, AgentType, FileAgent};
 use crate::catalog::{self, AgentDraft, Dirs};
@@ -581,8 +581,17 @@ pub fn apply(conn: &Connection, dirs: &Dirs, id: &str, by: &str, edited: Option<
         }
         None => (proposed.instructions, proposed.description),
     };
-    let file = with(&agent, &instructions, description.as_deref());
-    let draft = AgentDraft {
+    catalog::save_agent(dirs, &p.agent, draft(with(&agent, &instructions, description.as_deref())), false)?;
+    decided(conn, id, "applied", by, None, Some(&instructions))?;
+    // The file as it was left, to tell later whether someone edited it since
+    let applied = std::fs::read_to_string(&path)?;
+    conn.execute("UPDATE agent_proposals SET applied = ?2 WHERE id = ?1", params![id, applied])?;
+    view(conn, &dirs.agents, id)
+}
+
+/// What the editor's save takes, from what a file holds.
+fn draft(file: FileAgent) -> AgentDraft {
+    AgentDraft {
         description: file.description,
         model: file.model,
         ask: file.ask,
@@ -592,10 +601,103 @@ pub fn apply(conn: &Connection, dirs: &Dirs, id: &str, by: &str, edited: Option<
         board: file.board,
         colleagues: file.colleagues,
         allow_bash: file.allow_bash,
-    };
-    catalog::save_agent(dirs, &p.agent, draft, false)?;
-    decided(conn, id, "applied", by, None, Some(&instructions))?;
-    view(conn, &dirs.agents, id)
+    }
+}
+
+/// Puts back the instructions and the description an agent type had before an applied proposal, through the same
+/// save as the editor. Its model, tools, MCP servers and ask policy stay as they are now: restoring never gives
+/// back a right someone took away since. Only the latest change still applied can be restored. When the file was
+/// edited after the proposal was applied, restoring needs `force`: those edits to the instructions and the
+/// description go too.
+pub fn restore(conn: &Connection, dirs: &Dirs, id: &str, by: &str, force: bool) -> Result<()> {
+    let p = row(conn, id)?;
+    if p.state != "applied" {
+        return Err(AppError::new("conflict", "Only an applied proposal can be restored"));
+    }
+    let (applied, restored): (Option<String>, Option<String>) =
+        conn.query_row("SELECT applied, restored_at FROM agent_proposals WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if restored.is_some() {
+        return Err(AppError::new("conflict", "That change was restored already"));
+    }
+    let latest: Option<String> = conn
+        .query_row(
+            "SELECT id FROM agent_proposals WHERE agent = ?1 AND state = 'applied' AND restored_at IS NULL ORDER BY decided_at DESC, rowid DESC LIMIT 1",
+            [&p.agent],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if latest.as_deref() != Some(id) {
+        return Err(AppError::new("conflict", "A later proposal was applied to this agent type: restore that one first"));
+    }
+    let path = dirs.agents.join(format!("{}.yaml", p.agent));
+    let current = std::fs::read_to_string(&path).map_err(|_| AppError::new("conflict", "The agent type is gone"))?;
+    if !force && applied.as_deref() != Some(current.as_str()) {
+        return Err(AppError::new(
+            "changed",
+            "The agent type was edited after this proposal was applied. Restoring puts back the instructions and description from before the proposal, and undoes any edit made to them since.",
+        ));
+    }
+    let old = agent::parse(&p.agent, &p.before).map_err(|e| AppError::new("invalid", e))?;
+    let now = agent::parse(&p.agent, &current).map_err(|e| AppError::new("invalid", e))?;
+    let mut file = now.to_file();
+    file.instructions = old.instructions;
+    file.description = old.description;
+    catalog::save_agent(dirs, &p.agent, draft(file), false)?;
+    conn.execute(&format!("UPDATE agent_proposals SET restored_by = ?2, restored_at = {NOW} WHERE id = ?1"), params![id, by])?;
+    Ok(())
+}
+
+/// A proposal applied to an agent type, and how its runs went before and after.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedChange {
+    pub id: String,
+    pub title: String,
+    pub decided_by: Option<String>,
+    pub decided_at: String,
+    /// What it changed in the instructions, as applied (the person may have changed the proposal first)
+    pub diff: Vec<DiffLine>,
+    pub restored_by: Option<String>,
+    pub restored_at: Option<String>,
+    /// The latest change still applied: the one Restore puts back
+    pub restorable: bool,
+    /// The runs after it, until it was restored (20 at most), and as many runs just before it. Counts for a person
+    /// to read: the app draws no conclusion from them
+    pub counts: BeforeAfter,
+}
+
+/// The proposals applied to an agent type, newest first, with the counts before and after each.
+pub fn changes(conn: &Connection, agent_id: &str) -> Result<Vec<AppliedChange>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, answer, decided_by, decided_at, before, after, restored_by, restored_at FROM agent_proposals
+         WHERE agent = ?1 AND state = 'applied' AND decided_at IS NOT NULL ORDER BY decided_at DESC, rowid DESC",
+    )?;
+    type Applied = (String, Option<String>, Option<String>, String, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Applied> = stmt
+        .query_map([agent_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut list = Vec::new();
+    let mut restorable_seen = false;
+    for (id, answer, decided_by, decided_at, before, after, restored_by, restored_at) in rows {
+        let title = answer.and_then(|a| serde_json::from_str::<Answer>(&a).ok()).map(|a| a.title).unwrap_or_default();
+        let old = agent::parse(agent_id, &before).ok().and_then(|a| a.instructions).unwrap_or_default();
+        let new = after.unwrap_or_default();
+        let counts = signals::before_after(conn, agent_id, &old, &new, &decided_at, restored_at.as_deref())?;
+        let restorable = !restorable_seen && restored_at.is_none();
+        restorable_seen |= restored_at.is_none();
+        list.push(AppliedChange {
+            id,
+            title,
+            decided_by,
+            decided_at,
+            diff: diff(old.trim_end(), new.trim_end()),
+            restored_by,
+            restored_at,
+            restorable,
+            counts,
+        });
+    }
+    Ok(list)
 }
 
 /// Rejects a pending proposal with a note: the next review of the agent type reads it, and the signals stay open.

@@ -337,6 +337,161 @@ fn a_rejection_keeps_the_signals_and_its_note_goes_to_the_next_review() {
     assert!(prompt.trim_end().ends_with("SIGNALS>>>"), "the note is quoted between the markers");
 }
 
+// ---- Restore, and the counts before and after ----
+
+impl World {
+    /// A run whose plan was approved, then cancelled: nothing went wrong for the planner.
+    fn approved_plan(&self) {
+        let run = self.start();
+        let (plan, _) = self.last_start();
+        self.end(&plan, "plan A");
+        let gate = self.run(&run.id).approvals[0].id.clone();
+        self.engine.decide(&gate, true, None, "Luc").unwrap();
+        self.engine.cancel_run(&run.id, "Luc").unwrap();
+    }
+
+    /// The runs so far started long ago: well before anything applied next, whatever the clock's resolution.
+    fn runs_long_ago(&self) {
+        self.engine.db.0.lock().unwrap().execute("UPDATE runs SET started_at = '2020-01-01T00:00:00.000Z'", []).unwrap();
+    }
+
+    /// The planner's file as the editor saves it: the instructions without their last line's end.
+    fn saved(file: crate::agent::FileAgent) -> crate::agent::FileAgent {
+        crate::agent::FileAgent { instructions: file.instructions.map(|i| i.trim_end().to_string()), ..file }
+    }
+
+    fn changes(&self) -> Vec<review::AppliedChange> {
+        self.engine.agent_changes("planner").unwrap()
+    }
+}
+
+#[test]
+fn restoring_puts_back_the_instructions_and_description_from_before() {
+    let w = world();
+    let before = World::saved(w.planner().to_file());
+    let p = w.pending("Say which tests you will add");
+    let mine = format!("{}Name the test files.\n", p.change.as_ref().unwrap().instructions);
+    w.engine.apply_proposal(&p.id, "Luc", Some(Edited { instructions: mine, description: Some("Plans with tests".into()) })).unwrap();
+    assert_ne!(w.planner().to_file(), before);
+    // Only an applied proposal can be restored
+    w.rejected_plan("Name the files");
+    let other = w.engine.start_review("planner").unwrap();
+    w.answer(&other, "Plan the smallest change", "Plan the smallest change that works");
+    assert_eq!(w.proposal(&other.id).state, "pending");
+    assert_eq!(w.engine.restore_proposal(&other.id, "Luc", false).unwrap_err().kind, "conflict");
+
+    w.engine.restore_proposal(&p.id, "Luc", false).unwrap();
+    assert_eq!(w.planner().to_file(), before);
+    let restored = &w.changes()[0];
+    assert_eq!((restored.restored_by.as_deref(), restored.restored_at.is_some(), restored.restorable), (Some("Luc"), true, false));
+    assert!(w.engine.restore_proposal(&p.id, "Luc", true).unwrap_err().message.contains("restored already"));
+    // The proposal waiting was made for the file as it was then: it can't be applied now
+    assert!(w.proposal(&other.id).stale);
+    // Its signals stay used up: the same proposal doesn't come back
+    assert_eq!(w.engine.signals().unwrap()["planner"].iter().filter(|s| p.signals.as_array().unwrap().iter().any(|u| u["id"] == s.id.as_str())).count(), 0);
+}
+
+#[test]
+fn restoring_after_an_edit_asks_first_and_keeps_the_rights_as_they_are() {
+    let w = world();
+    let before = w.planner();
+    let p = w.pending("Say which tests you will add");
+    w.engine.apply_proposal(&p.id, "Luc", None).unwrap();
+    // Someone takes a tool away from it afterwards
+    let text = std::fs::read_to_string(w.planner_file()).unwrap();
+    let mut edited = crate::agent::parse("planner", &text).unwrap().to_file();
+    let tool = edited.tools.pop().expect("the planner has tools");
+    std::fs::write(w.planner_file(), serde_yaml::to_string(&edited).unwrap()).unwrap();
+
+    let asked = w.engine.restore_proposal(&p.id, "Luc", false).unwrap_err();
+    assert!(asked.kind == "changed" && asked.message.contains("edited after"), "{}", asked.message);
+    assert!(w.changes()[0].restored_at.is_none(), "nothing restored yet");
+    w.engine.restore_proposal(&p.id, "Luc", true).unwrap();
+    let now = w.planner();
+    assert_eq!((now.instructions.as_deref(), now.description), (before.instructions.as_deref().map(str::trim_end), before.description));
+    assert!(!now.tools.contains(&tool), "the tool taken away stays away");
+}
+
+#[test]
+fn only_the_latest_change_can_be_restored_then_the_one_before() {
+    let w = world();
+    let first = World::saved(w.planner().to_file());
+    let a = w.pending("Say which tests you will add");
+    w.engine.apply_proposal(&a.id, "Luc", None).unwrap();
+    let after_a = w.planner().to_file();
+    w.rejected_plan("Name the test files");
+    let review = w.engine.start_review("planner").unwrap();
+    w.answer(&review, "and which tests will be added", "and which test files will be added");
+    w.engine.apply_proposal(&review.id, "Luc", None).unwrap();
+
+    let changes = w.changes();
+    assert_eq!(changes.iter().map(|c| (c.id.as_str(), c.restorable)).collect::<Vec<_>>(), [(review.id.as_str(), true), (a.id.as_str(), false)]);
+    assert!(w.engine.restore_proposal(&a.id, "Luc", false).unwrap_err().message.contains("restore that one first"));
+    w.engine.restore_proposal(&review.id, "Luc", false).unwrap();
+    assert_eq!(w.planner().to_file(), after_a);
+    // The file is as applying the first one left it: no need to ask
+    assert!(w.changes()[1].restorable);
+    w.engine.restore_proposal(&a.id, "Luc", false).unwrap();
+    assert_eq!(w.planner().to_file(), first);
+}
+
+#[test]
+fn an_applied_change_shows_the_runs_before_and_after_it() {
+    let w = world();
+    // Two runs with the old instructions, both rejected
+    w.rejected_plan("Say which tests you will add");
+    let p = w.pending("Say which tests you will add");
+    w.runs_long_ago();
+    w.engine.apply_proposal(&p.id, "Luc", None).unwrap();
+    let nothing_yet = &w.changes()[0];
+    let counts = &nothing_yet.counts;
+    assert_eq!((counts.since, counts.before.runs, counts.after.runs), (0, 0, 0), "no run since: nothing to compare");
+
+    // One run since, approved: compared with the one run just before it
+    w.approved_plan();
+    let c = &w.changes()[0];
+    assert_eq!(c.title, "Name the tests in the plan");
+    assert_eq!(c.counts.before, crate::engine::signals::Counts { runs: 1, rejected: 1, blocking: 0, failed: 0 });
+    assert_eq!(c.counts.after, crate::engine::signals::Counts { runs: 1, rejected: 0, blocking: 0, failed: 0 });
+    assert!(c.diff.iter().any(|l| l.kind == "add" && l.text.contains("which tests will be added")));
+
+    // A run after it was restored has the old instructions again: it counts for neither
+    w.engine.restore_proposal(&p.id, "Luc", false).unwrap();
+    w.rejected_plan("Still no tests");
+    let c = &w.changes()[0];
+    assert_eq!((c.counts.since, c.counts.before.runs, c.counts.after.runs, c.counts.after.rejected), (1, 1, 1, 0));
+}
+
+#[test]
+fn runs_after_a_change_with_none_before_it_are_counted_but_not_compared() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    w.engine.apply_proposal(&p.id, "Luc", None).unwrap();
+    // The one run with the old instructions is moved out of the way: none came just before the change
+    w.engine.db.0.lock().unwrap().execute("UPDATE runs SET started_at = '2999-01-01T00:00:00.000Z'", []).unwrap();
+    w.approved_plan();
+    w.approved_plan();
+    let counts = &w.changes()[0].counts;
+    assert_eq!((counts.since, counts.before.runs, counts.after.runs), (2, 0, 0));
+}
+
+/// What the UI reads (`AppliedChange` in src/lib/api.ts).
+#[test]
+fn an_applied_change_is_sent_to_the_ui_under_the_names_it_reads() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    w.engine.apply_proposal(&p.id, "Luc", None).unwrap();
+    let c = serde_json::to_value(&w.changes()[0]).unwrap();
+    let keys = |v: &serde_json::Value| {
+        let mut keys: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
+        keys.sort();
+        keys.join(" ")
+    };
+    assert_eq!(keys(&c), "counts decidedAt decidedBy diff id restorable restoredAt restoredBy title");
+    assert_eq!(keys(&c["counts"]), "after before since");
+    assert_eq!(keys(&c["counts"]["before"]), "blocking failed rejected runs");
+}
+
 #[test]
 fn a_dismissal_uses_up_the_signals_and_an_answer_can_be_empty_or_refused() {
     let w = world();

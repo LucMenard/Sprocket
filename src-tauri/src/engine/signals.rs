@@ -215,6 +215,101 @@ fn of_run(conn: &Connection, run: &RunInfo, wf: &Workflow) -> Result<Vec<(String
     Ok(found)
 }
 
+// ---- Counts before and after a change ----
+
+/// What went wrong for one agent type in a set of runs, by the same rules as its signals.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub runs: usize,
+    /// Gates rejected, for a step of this agent type
+    pub rejected: usize,
+    /// Reviews that found blocking problems in its work
+    pub blocking: usize,
+    /// Its jobs that failed
+    pub failed: usize,
+}
+
+/// The counts of the runs after a change to an agent type's instructions, and of as many runs just before it.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BeforeAfter {
+    /// The runs after the change, 20 at most, whether or not as many came before it
+    pub since: usize,
+    pub before: Counts,
+    pub after: Counts,
+}
+
+/// Compares the runs an agent type made with its instructions `old`, before `at`, with those it made with `new`,
+/// from `at` until `until` (when the change was restored): the 20 first runs after it and as many runs just
+/// before it. Only the runs that had those very instructions count, so an edit by hand in between is no part
+/// of either.
+pub fn before_after(conn: &Connection, agent: &str, old: &str, new: &str, at: &str, until: Option<&str>) -> Result<BeforeAfter> {
+    let after = runs_with(conn, agent, new, Some(at), until, false, RUNS_MAX)?;
+    let before = runs_with(conn, agent, old, None, Some(at), true, after.len())?;
+    let n = before.len().min(after.len());
+    Ok(BeforeAfter { since: after.len(), before: count(conn, agent, &before[..n])?, after: count(conn, agent, &after[..n])? })
+}
+
+/// Up to `max` runs started from `from` and before `to`, oldest or newest first, whose shared agent type `agent`
+/// had the instructions `instructions`.
+fn runs_with(
+    conn: &Connection,
+    agent: &str,
+    instructions: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+    newest_first: bool,
+    max: usize,
+) -> Result<Vec<(RunInfo, Workflow)>> {
+    let mut found = Vec::new();
+    if max == 0 {
+        return Ok(found);
+    }
+    // The agent type's id in quotes is in the workflow of every run that used it: the others aren't read
+    let named = format!("%\"{}\"%", agent.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let order = if newest_first { "DESC" } else { "ASC" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, number, workflow_name, workflow_json, ticket_key, folder FROM runs
+         WHERE workflow_json LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR started_at >= ?2) AND (?3 IS NULL OR started_at < ?3)
+         ORDER BY started_at {order}, rowid {order}"
+    ))?;
+    let mut rows = stmt.query(params![named, from, to])?;
+    while let Some(r) = rows.next()? {
+        let json: String = r.get(3)?;
+        let Ok(wf) = serde_json::from_str::<Workflow>(&json) else { continue };
+        let had = wf.agents.iter().find(|a| a.shared && a.id == agent).map(|a| a.instructions.as_deref().unwrap_or_default().trim());
+        if had == Some(instructions.trim()) {
+            found.push((RunInfo { id: r.get(0)?, number: r.get(1)?, workflow_name: r.get(2)?, ticket_key: r.get(4)?, folder: r.get(5)? }, wf));
+            if found.len() == max {
+                break;
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn count(conn: &Connection, agent: &str, runs: &[(RunInfo, Workflow)]) -> Result<Counts> {
+    let mut counts = Counts { runs: runs.len(), ..Counts::default() };
+    for (run, wf) in runs {
+        // One review job may put its findings down to the agent type once per step it read
+        let mut seen: Vec<String> = Vec::new();
+        for (to, signal) in of_run(conn, run, wf)? {
+            if to != agent || seen.contains(&signal.id) {
+                continue;
+            }
+            match signal.kind {
+                "rejection" => counts.rejected += 1,
+                "findings" => counts.blocking += 1,
+                "failure" => counts.failed += 1,
+                _ => {}
+            }
+            seen.push(signal.id);
+        }
+    }
+    Ok(counts)
+}
+
 fn jobs(conn: &Connection, run_id: &str) -> Result<Vec<JobRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, step_id, scope, kind, state, attempt, output, error, data, started_at, ended_at FROM jobs WHERE run_id = ?1 ORDER BY rowid",

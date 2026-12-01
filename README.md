@@ -99,7 +99,10 @@ Windows only for now.
     two edits to its instructions. The proposal shows above the editor and under "Waiting on you": why, the change
     line by line as the app worked it out, the signals it rests on, and what belongs elsewhere. You apply it,
     change it first, reject it with a note the next review reads, or dismiss it. Nothing is applied otherwise, and a
-    proposal can't touch the model, the tools, the MCP servers or when the agent asks.
+    proposal can't touch the model, the tools, the MCP servers or when the agent asks. "Applied proposals" lists
+    what was applied, with the same counts over the same number of runs before and after each: gates rejected,
+    reviews with blocking findings, failed jobs. Restore puts back the instructions and description from before the
+    latest one, and asks first if the agent type was edited since.
   - Integrations: the Tracket connection (address, token, recent calls) and the MCP servers the agents see. Rules,
     status mapping and write-back to Jira are marked as coming later.
 - **Window.** Borderless, with a tray icon. Closing the window keeps runs going in the tray. A second launch brings

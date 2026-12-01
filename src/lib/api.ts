@@ -446,6 +446,36 @@ export interface Proposal {
   decidedAt: string | null
 }
 
+/** What went wrong for an agent type in a set of its runs, by the same rules as its signals. */
+export interface RunCounts {
+  runs: number
+  /** Gates rejected, for a step of this agent type */
+  rejected: number
+  /** Reviews that found blocking problems in its work */
+  blocking: number
+  /** Its jobs that failed */
+  failed: number
+}
+
+/** A proposal applied to an agent type, and how its runs went before and after. */
+export interface AppliedChange {
+  id: string
+  title: string
+  decidedBy: string | null
+  decidedAt: string
+  /** What it changed in the instructions, as applied */
+  diff: DiffLine[]
+  restoredBy: string | null
+  restoredAt: string | null
+  /** The latest change still applied: the one Restore puts back */
+  restorable: boolean
+  /**
+   * The runs after it, until it was restored (20 at most), and as many runs just before it. `since`: how many
+   * runs came after it, whether or not as many came before
+   */
+  counts: { since: number; before: RunCounts; after: RunCounts }
+}
+
 /** A note on a run's board, by one of its agents or by a person. */
 export interface Note {
   id: number
@@ -512,6 +542,13 @@ export const api = {
   rejectProposal: (id: string, note: string) => call<Proposal>('reject_proposal', { id, note }),
   /** Closes a proposal with no note; the signals it read don't come back */
   dismissProposal: (id: string) => call<Proposal>('dismiss_proposal', { id }),
+  /**
+   * Puts back the instructions and description from before the latest applied proposal. Fails with kind `changed`
+   * when the agent type was edited since, unless `force`: ask first.
+   */
+  restoreProposal: (id: string, force: boolean) => call<null>('restore_proposal', { id, force }),
+  /** The proposals applied to an agent type, newest first, with the counts of its runs before and after each */
+  agentChanges: (agent: string) => call<AppliedChange[]>('agent_changes', { agent }),
   saveWorkflow: (id: string, draft: WorkflowDraft) => call<Workflow>('save_workflow', { id, draft }),
   createWorkflow: (name: string) => call<Workflow>('create_workflow', { name }),
   deleteWorkflow: (id: string) => call<void>('delete_workflow', { id }),
