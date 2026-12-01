@@ -33,7 +33,7 @@ pub struct FileWorkflow {
     pub description: String,
     #[serde(default)]
     pub offer_in_tracket: bool,
-    /// Offered in PR Reviewer: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
+    /// Offered in Difflet: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
     #[serde(default, skip_serializing_if = "is_no")]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words (Tracket's "Ask an agent"): its steps read it as `{{ request }}`
@@ -593,7 +593,7 @@ pub struct Workflow {
     pub name: String,
     pub description: String,
     pub offer_in_tracket: bool,
-    /// Offered in PR Reviewer, on a pull request
+    /// Offered in Difflet, on a pull request
     #[serde(default)]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words

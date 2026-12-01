@@ -111,7 +111,7 @@ Windows only for now.
   | --- | --- |
   | `GET /v1/health` | Version and the agent host's state |
   | `GET /v1/workflows?offered=true` | Workflows offered in Tracket (and those that run requests), with `forRequests` |
-  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (PR Reviewer) |
+  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (Difflet) |
   | `GET /v1/tickets` | Each ticket's latest run in a few words: state, the oldest pending approval (id, kind, summary), the failed step, how many jobs work |
   | `GET /v1/runs?ticket=SIS-244` | Runs (of a ticket), newest first, with jobs, pending approvals and the board's notes |
   | `GET /v1/runs?pr=owner%2Fname%23412` | A pull request's runs, newest first, the same way |
@@ -128,7 +128,7 @@ Windows only for now.
   | `POST /v1/jobs/{id}/retry` | A failed or interrupted step again (resumes the session if there is one) |
 
 - **Pull requests.** A workflow with `offerForPullRequests: true` (Offer it on pull requests, on its Start node) can
-  run on a GitHub pull request instead of a ticket: PR Reviewer starts it on a checkout of the pull request's head,
+  run on a GitHub pull request instead of a ticket: Difflet starts it on a checkout of the pull request's head,
   with the base branch fetched as `origin/<baseRef>`. Its steps read `{{ pr.repo }}`, `{{ pr.number }}`,
   `{{ pr.title }}`, `{{ pr.url }}`, `{{ pr.headSha }}` and `{{ pr.baseRef }}`. That checkout is someone else's code,
   so its agents load only your user settings: its `.claude/` settings, hooks and `CLAUDE.md` don't load. Your own
@@ -145,7 +145,7 @@ Windows only for now.
   never applied by itself. The *Review a pull request* example runs the code and security reviewers side by side on a
   pull request, then a small `summarizer` sums the review up; copy it and `agents/summarizer.yaml` into an existing
   folder to get them.
-- **Questions.** A quick question to an agent type about some code, outside any run (PR Reviewer's Explain): one
+- **Questions.** A quick question to an agent type about some code, outside any run (Difflet's Explain): one
   session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
   board, and only your user settings (never the folder's settings, hooks or `CLAUDE.md`). Each turn stops at 30 agent
   turns, $2 or 10 minutes; four questions are answered at once. Follow-ups continue the same session. A question about

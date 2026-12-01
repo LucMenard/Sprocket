@@ -1,4 +1,4 @@
-//! Runs on a GitHub pull request (PR Reviewer): what they keep, how they are found, what their agents get.
+//! Runs on a GitHub pull request (Difflet): what they keep, how they are found, what their agents get.
 
 use super::*;
 
@@ -39,7 +39,7 @@ fn start(w: &World, workflow: &str, ticket: Option<TicketRef>, pull_request: Opt
         ticket,
         pull_request,
         folder: w.folder.clone(),
-        started_by: "PR Reviewer: Luc".into(),
+        started_by: "Difflet: Luc".into(),
         request: None,
     })
 }

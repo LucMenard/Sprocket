@@ -23,7 +23,7 @@ fn review(w: &World) -> (RunView, String, String) {
             ticket: None,
             pull_request: Some(pr()),
             folder: w.folder.clone(),
-            started_by: "PR Reviewer: Luc".into(),
+            started_by: "Difflet: Luc".into(),
             request: None,
         })
         .unwrap();
