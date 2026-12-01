@@ -1,5 +1,5 @@
-//! A GitHub pull request as what a run works on, instead of a Jira ticket: PR Reviewer starts its reviews so. The run's
-//! folder is a checkout of the pull request's head, made by PR Reviewer: someone else's code, so its agents load the
+//! A GitHub pull request as what a run works on, instead of a Jira ticket: Difflet starts its reviews so. The run's
+//! folder is a checkout of the pull request's head, made by Difflet: someone else's code, so its agents load the
 //! user's settings only (`AgentSpec::user_settings_only`).
 
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ impl PullRequestRef {
         if !base_ok {
             return Err("The pull request's baseRef must be a branch name".into());
         }
-        // github.com only for now (PR Reviewer's first slice); Sprocket's window opens the link
+        // github.com only for now (Difflet's first slice); Sprocket's window opens the link
         if !self.url.eq_ignore_ascii_case(&format!("https://github.com/{}/pull/{}", self.repo, self.number)) {
             return Err("The pull request's url must be its link on github.com".into());
         }

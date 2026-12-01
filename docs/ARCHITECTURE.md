@@ -351,7 +351,7 @@ the header.
 | `GET /v1/workflows?offered=true` | Name, description, id | The Agents button menu "Run with Sprocket" |
 | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy}` → run | Starting a run |
 | `GET /v1/runs?ticket=SIS-244` | Runs for a ticket, latest first, with stages, jobs, agent states and pending approvals | The Agents section on the ticket |
-| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | PR Reviewer (see below) |
+| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | Difflet (see below) |
 | `POST /v1/approvals/{id}` | `{decision: approve or reject, reason}` | Approve / Reject on the ticket |
 | `POST /v1/runs/{id}/cancel`, `POST /v1/jobs/{id}/retry` | Stop a run, retry a failed job | Run actions |
 
@@ -419,9 +419,9 @@ All of it is opt-in. Nothing shows until you fill in Settings › Sprocket.
 **Later PRs:** the sidebar's Agents tab with its dot, the "Hand to agents" drag band, notifications, and a default
 workflow per project.
 
-## PR Reviewer
+## Difflet
 
-PR Reviewer, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
+Difflet, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
 [`../pr-reviewer/docs/ARCHITECTURE.md`](../../pr-reviewer/docs/ARCHITECTURE.md). Sprocket's part comes in three steps:
 
 - **S1, done:** a run's subject is a ticket, a pull request (`pullRequest: {repo, number, title, url, headSha,

@@ -60,7 +60,7 @@ export interface WorkflowDraft {
   name: string
   description: string
   offerInTracket: boolean
-  /** Offered in PR Reviewer, on a pull request; steps read it as `{{ pr.number }}` and so on */
+  /** Offered in Difflet, on a pull request; steps read it as `{{ pr.number }}` and so on */
   offerForPullRequests: boolean
   /** Runs what someone asks in words (Tracket's "Ask an agent"), read as `{{ request }}` */
   forRequests: boolean
@@ -252,7 +252,7 @@ export interface Finding {
   at: string
 }
 
-/** A GitHub pull request a run works on, instead of a ticket (started by PR Reviewer) */
+/** A GitHub pull request a run works on, instead of a ticket (started by Difflet) */
 export interface PullRequest {
   /** `owner/name` */
   repo: string

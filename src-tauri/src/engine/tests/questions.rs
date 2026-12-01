@@ -76,7 +76,7 @@ fn asking_a_reviewer_about_its_work_forks_its_session_on_the_pull_request() {
                 base_ref: "main".into(),
             }),
             folder: w.folder.clone(),
-            started_by: "PR Reviewer: Luc".into(),
+            started_by: "Difflet: Luc".into(),
             request: None,
         })
         .unwrap();
