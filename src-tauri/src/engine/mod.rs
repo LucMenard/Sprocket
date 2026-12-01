@@ -12,6 +12,7 @@ mod colleagues;
 mod findings;
 mod pull_request;
 mod team;
+mod signals;
 mod steps;
 mod talk;
 pub mod triggers;
@@ -32,6 +33,7 @@ use steps::{load_run, Ended, Out};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
+pub use signals::Signal;
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
 /// The longest request a webhook may send: it becomes part of agents' prompts.
@@ -420,6 +422,12 @@ impl Engine {
     pub fn mcp_servers(&self) -> Result<McpServers> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         views::mcp_servers(&conn)
+    }
+
+    /// What went wrong for each shared agent type in its latest runs, newest first.
+    pub fn signals(&self) -> Result<std::collections::BTreeMap<String, Vec<Signal>>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        signals::all(&conn)
     }
 
     /// The agent session's messages, as the SDK sent them.

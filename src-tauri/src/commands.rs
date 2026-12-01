@@ -156,6 +156,13 @@ pub async fn list_agents(ctx: State<'_, Arc<Ctx>>) -> Result<AgentListView> {
     Ok(AgentListView { agents: list.agents, problems: list.problems })
 }
 
+/// What went wrong for each shared agent type in its latest runs: rejections, refused tool calls, failures,
+/// blocking review findings and people's notes. By agent type, newest first.
+#[tauri::command]
+pub async fn agent_signals(ctx: State<'_, Arc<Ctx>>) -> Result<std::collections::BTreeMap<String, Vec<crate::engine::Signal>>> {
+    ctx.engine.signals()
+}
+
 #[tauri::command]
 pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: WorkflowDraft) -> Result<workflow::Workflow> {
     catalog::save_workflow(&dirs(&ctx), &id, draft)

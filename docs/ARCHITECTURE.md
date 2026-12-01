@@ -289,6 +289,23 @@ The Workflows and Agents screens edit these files. A save is checked with the sa
 written, and the file is replaced in one step (written beside it, then moved). Saving rewrites the YAML, so comments
 written by hand are lost: the editor owns the files.
 
+### Signals
+
+What went wrong for a shared agent type in its latest runs, read from what the core already stores
+(`engine/signals.rs`, the `agent_signals` command). Nothing is written, and no model is called. A signal is put down
+to an agent type through the workflow its run started with (`runs.workflow_json`):
+
+| Signal | Read from | Put down to |
+| --- | --- | --- |
+| `rejection` | a rejected gate (`approvals`), with its reason and the start of its summary | the agent type of the gate's `onReject` step; a team's lead |
+| `toolDenied` | a rejected tool ask, with the tool and the start of its input | the agent type of the job that asked |
+| `failure` | a job that ended `failed` (one the app interrupted is none, nor a team member stopped by a stop rule) | the job's agent type |
+| `findings` | a step whose JSON output has `blocking` above 0 | the agent type of each step its `input` reads |
+| `note` | a note a person posted on the board | the agent type or step it is for; for everyone, the agents at work then |
+
+It covers an agent type's 20 latest runs and 40 signals, within the 200 latest runs. A workflow's own agent type
+(`agents:`) gets none. This is the first slice of docs/adr/0003-agent-types-improve-from-their-runs.md.
+
 ## HTTP API (first slice)
 
 | Method and path | What it does | Used by Tracket for |

@@ -7,9 +7,10 @@ import { useWorkflows } from '@/features/workflows/useWorkflows'
 import { api, type AgentType, type AppError } from '@/lib/api'
 import { workLabel } from '@/lib/format'
 import { useNav } from '@/lib/nav'
-import { useMcpServers } from '@/lib/queries'
+import { useAgentSignals, useMcpServers } from '@/lib/queries'
 import { agentOf, allSteps } from '@/lib/steps'
 import { AgentEditor } from './AgentEditor'
+import { SignalCount, SignalList } from './SignalList'
 import { useAgents } from './useAgents'
 
 const NEW_AGENT = { description: null, model: 'claude-sonnet-5-5', ask: 'before-writes' as const, tools: [], mcp: [], instructions: null, board: true, colleagues: true, allowBash: [] }
@@ -20,6 +21,7 @@ export function AgentsView() {
   const workflows = useWorkflows().data?.workflows ?? []
   const runs = useRuns().data ?? []
   const mcpServers = (useMcpServers().data?.servers ?? []).map((s) => s.name)
+  const signals = useAgentSignals().data ?? {}
   const go = useNav((s) => s.go)
   const selectRun = useRunSelection((s) => s.select)
   const shared = agents.data?.agents ?? []
@@ -94,6 +96,7 @@ export function AgentsView() {
                   <span className="truncate font-semibold">{a.id}</span>
                   <span className="truncate text-xs text-ct-text-3">{a.model}</span>
                 </span>
+                <SignalCount count={signals[a.id]?.length ?? 0} />
               </button>
             ))}
             {agents.data?.problems.map((p) => (
@@ -198,6 +201,15 @@ export function AgentsView() {
                   </button>
                 ))}
               </div>
+              {current && (
+                <SignalList
+                  signals={signals[current.id] ?? []}
+                  onOpenRun={(id) => {
+                    selectRun(id)
+                    go('runs')
+                  }}
+                />
+              )}
             </aside>
           )}
         </ResizablePanel>

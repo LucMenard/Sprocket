@@ -91,7 +91,10 @@ Windows only for now.
     the workflow with the same rules as loading, and writes nothing when it fails.
   - Agents: an editor for the shared agent types: model, tools, MCP servers, when to ask a human, instructions and
     description. New and Delete are there too; an agent type still used by a workflow can't be deleted. Agent types
-    still defined inside a workflow file are listed apart, with "Move to shared".
+    still defined inside a workflow file are listed apart, with "Move to shared". Beside a shared agent type, "From
+    its latest runs" lists what went wrong for it: gates rejected with their reason, tool calls someone refused,
+    failed steps, reviews with blocking findings on its work, and the notes people wrote on the board. It reads the
+    agent type's 20 latest runs, and a click opens the run. From three on, the list of agent types shows the count.
   - Integrations: the Tracket connection (address, token, recent calls) and the MCP servers the agents see. Rules,
     status mapping and write-back to Jira are marked as coming later.
 - **Window.** Borderless, with a tray icon. Closing the window keeps runs going in the tray. A second launch brings

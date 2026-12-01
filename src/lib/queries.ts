@@ -10,6 +10,9 @@ export const useActivity = (limit = 30) =>
 
 export const useMcpServers = () => useQuery({ queryKey: ['runs', 'mcp'], queryFn: api.mcpServers })
 
+/** What went wrong for each shared agent type in its latest runs; reloaded with the runs (see useRunsLive). */
+export const useAgentSignals = () => useQuery({ queryKey: ['runs', 'signals'], queryFn: api.agentSignals })
+
 /** Calls to the local API come from outside the app, so they are polled. */
 export const useApiCalls = () => useQuery({ queryKey: ['api-calls'], queryFn: api.apiCalls, refetchInterval: 5000 })
 

@@ -362,6 +362,28 @@ export interface Run {
   costUsd: number
 }
 
+export type SignalKind = 'rejection' | 'toolDenied' | 'failure' | 'findings' | 'note'
+
+/** Something that went wrong for a shared agent type in one of its latest runs. */
+export interface Signal {
+  /** `gate:<approval>`, `tool:<approval>`, `job:<job>`, `review:<job>` or `note:<note>` */
+  id: string
+  kind: SignalKind
+  at: string
+  runId: string
+  runNumber: number
+  workflowName: string
+  /** null: a run on a folder, with no Jira ticket */
+  ticketKey: string | null
+  folder: string
+  /** The step of the agent type it concerns; null for a note to the agent type */
+  step: string | null
+  /** What was said, or what went wrong */
+  text: string
+  /** What it was about: the start of the rejected summary, the tool and its input, the review that found it */
+  context: string | null
+}
+
 /** A note on a run's board, by one of its agents or by a person. */
 export interface Note {
   id: number
@@ -415,6 +437,8 @@ export const api = {
   mcpServers: () => call<McpServers>('mcp_servers'),
   apiCalls: () => call<ApiCall[]>('api_calls'),
   agents: () => call<AgentList>('list_agents'),
+  /** What went wrong for each shared agent type in its latest runs, by agent type, newest first */
+  agentSignals: () => call<Record<string, Signal[]>>('agent_signals'),
   saveWorkflow: (id: string, draft: WorkflowDraft) => call<Workflow>('save_workflow', { id, draft }),
   createWorkflow: (name: string) => call<Workflow>('create_workflow', { name }),
   deleteWorkflow: (id: string) => call<void>('delete_workflow', { id }),
