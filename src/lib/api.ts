@@ -269,7 +269,7 @@ export interface Job {
   id: string
   stepId: string
   /** `ask`: another agent type answering a question a step asked (its `parentJob`) */
-  kind: 'agent' | 'approval' | 'action' | 'condition' | 'loop' | 'ask' | 'team' | 'member' | 'launch' | 'switch'
+  kind: 'agent' | 'approval' | 'action' | 'condition' | 'loop' | 'ask' | 'team' | 'member' | 'launch' | 'switch' | 'chat'
   /** `""` in the workflow itself; `each[2]/` for the third item of the loop `each` */
   scope: string
   /** Redone since (after a rejection or a retry): history only */
@@ -407,6 +407,8 @@ export const api = {
   cancelRun: (id: string) => call<void>('cancel_run', { id }),
   postNote: (runId: string, body: string, to: string | null) => call<Note>('post_note', { runId, body, to }),
   retryJob: (id: string) => call<void>('retry_job', { id }),
+  /** To a step's agent: read at its next turn while it works, or a chat on its session once it's over */
+  sayToJob: (id: string, text: string) => call<void>('say_to_job', { id, text }),
   /** The agent session's messages, as the Agent SDK sent them */
   jobMessages: (id: string) => call<unknown[]>('job_messages', { id }),
   activity: (limit = 30) => call<ActivityItem[]>('activity', { limit }),

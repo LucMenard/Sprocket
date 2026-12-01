@@ -34,7 +34,7 @@ export function ApprovalCard({ approval, run, showRun = false }: { approval: App
   })
   const tool = approval.kind === 'tool'
   const job = run.jobs.find((j) => j.id === approval.jobId)
-  const title = tool ? `The ${job?.stepId} agent wants to use ${approval.toolName}` : `Approve the step "${job?.stepId}"`
+  const title = tool ? `The ${job?.stepId.replace(/~you$/, '')} agent wants to use ${approval.toolName}` : `Approve the step "${job?.stepId}"`
 
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border p-3" style={{ background: 'var(--ct-wait-card-bg)', borderColor: 'var(--ct-wait-card-border)' }}>

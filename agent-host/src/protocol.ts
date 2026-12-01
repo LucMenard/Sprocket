@@ -56,6 +56,8 @@ export type CoreMessage =
   /** A new session from a copy of `sdkSessionId` (a question about a job's work): that session stays as it was */
   | { type: 'job.fork'; jobId: string; cwd: string; sdkSessionId: string; prompt: string; agent: AgentSpec }
   | { type: 'job.stop'; jobId: string }
+  /** A person's message to a running job's agent: it reads it at its next turn */
+  | { type: 'job.say'; jobId: string; text: string }
   | { type: 'tool.answer'; askId: string; behavior: 'allow' | 'deny'; message?: string }
   | { type: 'board.answer'; requestId: string; text: string; error: boolean }
   | { type: 'colleague.answer'; requestId: string; text: string; error: boolean }
@@ -76,6 +78,8 @@ export type HostMessage =
       data?: unknown
     }
   | { type: 'tool.ask'; askId: string; jobId: string; toolName: string; input: unknown }
+  /** job.say came after the job had ended (or for a job this host doesn't run): the core resumes the session instead */
+  | { type: 'job.sayMissed'; jobId: string; text: string }
   | { type: 'board.post'; requestId: string; jobId: string; message: string; to?: string }
   | { type: 'board.read'; requestId: string; jobId: string; since?: number }
   | { type: 'colleague.ask'; requestId: string; jobId: string; agentType: string; question: string }

@@ -81,6 +81,9 @@ pub enum CoreMessage {
     JobFork { job_id: String, cwd: String, sdk_session_id: String, prompt: String, agent: AgentSpec },
     #[serde(rename = "job.stop", rename_all = "camelCase")]
     JobStop { job_id: String },
+    /// A person's message to a running job's agent: it reads it at its next turn
+    #[serde(rename = "job.say", rename_all = "camelCase")]
+    JobSay { job_id: String, text: String },
     #[serde(rename = "tool.answer", rename_all = "camelCase")]
     ToolAnswer { ask_id: String, behavior: Behavior, message: Option<String> },
     /// The answer to a board request: text for the agent, or why it failed
@@ -123,6 +126,9 @@ pub enum HostMessage {
     },
     #[serde(rename = "tool.ask", rename_all = "camelCase")]
     ToolAsk { ask_id: String, job_id: String, tool_name: String, input: Value },
+    /// job.say came after the job had ended: the session is resumed as a chat instead
+    #[serde(rename = "job.sayMissed", rename_all = "camelCase")]
+    JobSayMissed { job_id: String, text: String },
     /// An agent posts a note to its run's board, for everyone or for someone (`to`)
     #[serde(rename = "board.post", rename_all = "camelCase")]
     BoardPost { request_id: String, job_id: String, message: String, to: Option<String> },

@@ -141,6 +141,94 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
   )
 }
 
+/**
+ * Talking with the step's agent. While it works, a message reaches it at its next turn (it shows in its session).
+ * Once it's over, a message resumes its session as a chat: the run doesn't wait for it.
+ */
+function Talk({ run, job }: { run: Run; job: Job }) {
+  const queryClient = useQueryClient()
+  const [text, setText] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const working = job.state === 'running' || job.state === 'waiting'
+  const chats = run.jobs.filter((j) => j.kind === 'chat' && j.parentJob === job.id)
+  const chatting = chats.some((c) => c.state === 'running' || c.state === 'waiting')
+  const send = useMutation({
+    mutationFn: () => api.sayToJob(job.id, text),
+    onSuccess: () => {
+      setText('')
+      void queryClient.invalidateQueries({ queryKey: ['job-messages', job.id] })
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['runs'] }),
+  })
+  if (!working && !job.hasSession) return null
+  const shown = chats.find((c) => c.id === open)
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[13px] font-semibold">Talk with the agent</span>
+      {chats.length > 0 && (
+        <ol className="flex flex-col gap-2">
+          {chats.map((c) => (
+            <li key={c.id} className="flex flex-col gap-1.5 rounded-lg border border-ct-border p-2.5 text-[13px]">
+              <span className="flex items-center gap-2">
+                <StateDot state={c.state} size={10} />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="mr-1.5 text-xs font-semibold text-ct-text-3">You</span>
+                  {c.question}
+                </span>
+                <button type="button" className="text-xs underline underline-offset-2" onClick={() => setOpen(c.id)}>
+                  Session
+                </button>
+              </span>
+              {c.output && <p className="whitespace-pre-wrap text-ct-text-2">{c.output}</p>}
+              {!c.output && (c.state === 'running' || c.state === 'waiting') && <p className="text-xs text-ct-text-3">Answering…</p>}
+              {c.error && <p className="text-xs" style={{ color: 'var(--ct-pill-fail)' }}>{c.error}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text.trim()) send.mutate()
+        }}
+      >
+        <textarea
+          className="ct-input min-h-16"
+          aria-label="Message to the agent"
+          placeholder={working ? 'Tell it something while it works…' : 'Ask about what it did, or ask for a change…'}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) {
+              e.preventDefault()
+              send.mutate()
+            }
+          }}
+        />
+        <span className="flex items-center gap-2">
+          <span className="flex-1 text-xs text-ct-text-3">
+            {working
+              ? 'It reads this at its next turn: open its session to follow.'
+              : chatting
+                ? 'It reads this once it has answered.'
+                : 'Its session picks up again to answer you. The run doesn’t wait.'}
+          </span>
+          <button type="submit" className="ct-btn ct-btn-sm ct-btn-primary" disabled={!text.trim() || send.isPending}>
+            Send
+          </button>
+        </span>
+        {send.error && <p className="text-xs text-ct-failed">{(send.error as unknown as AppError).message}</p>}
+      </form>
+      {shown && (
+        <Dialog title={`Talk · ${job.stepId}`} onClose={() => setOpen(null)}>
+          <Transcript jobId={shown.id} live={shown.state === 'running' || shown.state === 'waiting'} />
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
 const SEVERITY: Record<Finding['severity'], string> = { high: 'High', medium: 'Medium', low: 'Low' }
 
 /** What a reviewing step reported: severity, title, where, and the finders when there are several. */
@@ -334,6 +422,8 @@ export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
               </div>
             )
           )}
+
+          {runsAgent && (job.kind === 'agent' || job.kind === 'action') && <Talk run={run} job={job} />}
 
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-semibold">Log</span>

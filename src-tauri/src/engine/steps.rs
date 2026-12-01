@@ -1154,7 +1154,7 @@ fn reopen_parent(conn: &Connection, run_id: &str) -> Result<()> {
 /// Stops a run, and the runs its launch steps started.
 pub fn cancel(conn: &Connection, run_id: &str, by: &str, out: &mut Out) -> Result<()> {
     let mut stmt = conn.prepare(
-        "SELECT id FROM jobs WHERE run_id = ?1 AND kind IN ('agent', 'action', 'ask', 'member') AND state IN ('running', 'waiting')",
+        "SELECT id FROM jobs WHERE run_id = ?1 AND kind IN ('agent', 'action', 'ask', 'member', 'chat') AND state IN ('running', 'waiting')",
     )?;
     let running: Vec<String> = stmt.query_map([run_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for job_id in running {
@@ -1216,7 +1216,7 @@ pub fn send_back(conn: &Connection, run: &RunRow, gate: &Job, feedback: String, 
 /// its session when it has one; a condition or loop is worked out again.
 pub fn retry(conn: &Connection, run: &RunRow, job: &Job, out: &mut Out) -> Result<()> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {JOB_COLUMNS} FROM jobs WHERE run_id = ?1 AND superseded = 0 AND state = 'interrupted' AND id != ?2 AND kind NOT IN ('ask', 'member')"
+        "SELECT {JOB_COLUMNS} FROM jobs WHERE run_id = ?1 AND superseded = 0 AND state = 'interrupted' AND id != ?2 AND kind NOT IN ('ask', 'member', 'chat')"
     ))?;
     let others: Vec<Job> = stmt.query_map([&run.id, &job.id], job_from_row)?.collect::<rusqlite::Result<_>>()?;
     set_run_state(conn, &run.id, "running")?;
@@ -1269,7 +1269,7 @@ fn retry_launched(conn: &Connection, launch: &Job, out: &mut Out) -> Result<bool
         .query_row(
             &format!(
                 "SELECT {JOB_COLUMNS} FROM jobs WHERE run_id = ?1 AND superseded = 0 AND state IN ('failed', 'interrupted', 'rejected')
-                 AND kind NOT IN ('ask', 'member') ORDER BY rowid DESC LIMIT 1"
+                 AND kind NOT IN ('ask', 'member', 'chat') ORDER BY rowid DESC LIMIT 1"
             ),
             [&child],
             job_from_row,
@@ -1338,6 +1338,18 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
                 return refresh_waiting(conn, &j.run_id);
             }
             super::colleagues::stop_asks_of(conn, &job_id, out)?;
+            if j.kind == "chat" {
+                // A talk after the step: it ends, the run doesn't move
+                if result == "success" {
+                    end_job(conn, &job_id, Ended { output: output.as_deref(), cost: cost_usd, ..Ended::new("done") })?;
+                    activity(conn, &j.run_id, Some(&job_id), "talk.answered", "")?;
+                } else {
+                    let why = error.unwrap_or(result);
+                    end_job(conn, &job_id, Ended { error: Some(&why), cost: cost_usd, ..Ended::new(if why == "stopped" { "stopped" } else { "failed" }) })?;
+                    activity(conn, &j.run_id, Some(&job_id), "talk.failed", &why)?;
+                }
+                return refresh_waiting(conn, &j.run_id);
+            }
             let name = label(&j.step_id, &j.scope);
             if result == "success" {
                 // A JSON output may come with no text: show the JSON
@@ -1350,6 +1362,9 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
                 activity(conn, &j.run_id, Some(&job_id), "job.failed", &why)?;
             }
             drive(conn, &j.run_id, out)?;
+        }
+        HostMessage::JobSayMissed { job_id, text } => {
+            super::talk::on_missed(conn, &job_id, &text, out)?;
         }
         HostMessage::BoardPost { request_id, job_id, message, to } => {
             super::board::on_post(conn, request_id, &job_id, &message, to.as_deref(), out)?;
@@ -1379,6 +1394,11 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
 /// Agent jobs that were running are gone: they become Interrupted, and so do their runs.
 /// Gates are kept: nothing was holding them open.
 pub fn interrupt_all(conn: &Connection, why: &str) -> Result<()> {
+    // A talk after a step is cut off; its run goes on as it was
+    conn.execute(
+        &format!("UPDATE jobs SET state = 'interrupted', error = ?1, ended_at = {NOW} WHERE kind = 'chat' AND state IN ('running', 'waiting')"),
+        [why],
+    )?;
     let mut stmt = conn.prepare("SELECT id, run_id FROM jobs WHERE kind IN ('agent', 'action', 'ask', 'member') AND state IN ('running', 'waiting')")?;
     let jobs: Vec<(String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (job_id, run_id) in &jobs {

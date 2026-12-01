@@ -206,6 +206,7 @@ pub fn run() {
             commands::cancel_run,
             commands::post_note,
             commands::retry_job,
+            commands::say_to_job,
             commands::job_messages,
             commands::activity,
             commands::mcp_servers,
