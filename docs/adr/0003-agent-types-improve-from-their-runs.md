@@ -159,7 +159,7 @@ Settled on 2026-11-30.
 
 ## Consequences
 
-- The protocol between the core and the host gains the `review` job and its answer (protocol 9).
+- The protocol between the core and the host gains the `review` job and its answer (protocol 10).
 - A new table. `approvals` stays as it is: its `kind` allows `gate` and `tool` only, and a proposal is neither.
 - Rejection reasons, tool inputs and review findings become the input of a model call. They can contain ticket text
   and code, which the agents of those runs already sent to the same model.

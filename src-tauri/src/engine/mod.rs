@@ -12,6 +12,7 @@ mod colleagues;
 mod findings;
 mod pull_request;
 mod review;
+mod questions;
 mod team;
 mod signals;
 mod steps;
@@ -36,6 +37,7 @@ pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
 pub use review::ProposalView;
 pub use signals::Signal;
+pub use questions::{NewQuestion, QuestionView};
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
 /// The longest request a webhook may send: it becomes part of agents' prompts.
@@ -374,9 +376,15 @@ impl Engine {
         // An agent's messages come by the dozen: the transcript polls for them instead of every run reloading
         let notify = !matches!(event, HostEvent::Message(HostMessage::JobMessage { .. }));
         let result = self.change_and(notify, |conn, out| match event {
-            HostEvent::Message(message) => steps::on_host_message(conn, message, out),
+            HostEvent::Message(message) => {
+                if questions::on_host(conn, &message, out)? {
+                    return Ok(());
+                }
+                steps::on_host_message(conn, message, out)
+            }
             HostEvent::Exited => {
                 review::interrupt_all(conn, "The agent host stopped")?;
+                questions::interrupt_all(conn, "The agent host stopped")?;
                 steps::interrupt_all(conn, "The agent host stopped")
             }
         });
@@ -389,8 +397,37 @@ impl Engine {
     pub fn recover(&self) -> Result<()> {
         self.change(|conn, _| {
             review::interrupt_all(conn, "Sprocket was closed while it ran")?;
+            questions::interrupt_all(conn, "Sprocket was closed while it was answered")?;
             steps::interrupt_all(conn, "Sprocket was closed while it ran")
         })
+    }
+
+    fn agent_types(&self) -> Result<crate::agent::AgentList> {
+        Ok(crate::agent::load_all(&crate::agent::dir_next_to(&self.workflows_dir))?)
+    }
+
+    /// A quick read-only question to an agent, outside any run (see `questions`).
+    pub fn ask(&self, q: NewQuestion) -> Result<QuestionView> {
+        let agents = self.agent_types()?;
+        let id = self.change(|conn, out| questions::ask(conn, &agents, q, out))?;
+        self.question(&id)
+    }
+
+    pub fn question(&self, id: &str) -> Result<QuestionView> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        questions::view(&conn, id)
+    }
+
+    /// Another question in the same session.
+    pub fn follow_up(&self, id: &str, question: &str) -> Result<QuestionView> {
+        let agents = self.agent_types()?;
+        self.change(|conn, out| questions::follow_up(conn, &agents, id, question, out))?;
+        self.question(id)
+    }
+
+    pub fn cancel_question(&self, id: &str) -> Result<QuestionView> {
+        self.change(|conn, out| questions::cancel(conn, id, out))?;
+        self.question(id)
     }
 
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {

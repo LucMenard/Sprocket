@@ -66,6 +66,12 @@ export function describe(what: string, detail: string | null): string {
       return `${d} answered`
     case 'colleague.failed':
       return `${d} couldn't answer`
+    case 'question.asked':
+      return `Question: ${d}`
+    case 'question.followed_up':
+      return `Follow-up question to ${d}`
+    case 'question.stopped':
+      return `Question stopped ${d}`
     default:
       return d ? `${what}: ${d}` : what
   }
