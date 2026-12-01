@@ -3,12 +3,12 @@ export function folderName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || path
 }
 
-type WorksOn = { ticket: { key: string; title: string } | null; pullRequest?: { repo: string; number: number; title: string } | null; folder: string }
+type WorksOn = { ticket: { key: string; title: string } | null; pullRequest?: { repo: string; number: number; title: string; kind?: 'github' | 'gitlab' } | null; folder: string }
 
 /** What a run works on, in a word: its ticket's key, its pull request (`shop#412`), else its folder's name. */
 export function workLabel(run: WorksOn): string {
   if (run.ticket) return run.ticket.key
-  if (run.pullRequest) return `${run.pullRequest.repo.split('/').at(-1)}#${run.pullRequest.number}`
+  if (run.pullRequest) return `${run.pullRequest.repo.split('/').at(-1)}${run.pullRequest.kind === 'gitlab' ? '!' : '#'}${run.pullRequest.number}`
   return folderName(run.folder)
 }
 

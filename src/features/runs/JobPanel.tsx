@@ -5,7 +5,7 @@ import { KindIcon } from '@/components/FlowGraph'
 import { KINDS } from '@/lib/flow'
 import { ApprovalCard } from '@/features/approvals/ApprovalCard'
 import { describe } from '@/lib/activity'
-import { api, type AppError, type Finding, type Job, type Run } from '@/lib/api'
+import { api, prNumber, type AppError, type Finding, type Job, type Run } from '@/lib/api'
 import { duration, startedFrom, usd, when } from '@/lib/format'
 import { findPlace, scopeLabel } from '@/lib/steps'
 import { StateDot, stateLabel } from './StateBadge'
@@ -55,7 +55,7 @@ export function RunEndsPanel({ run, which }: { run: Run; which: 'trigger' | 'end
           ['Started by', run.startedBy],
           ['Started', when(run.startedAt)],
           run.pullRequest
-            ? ['Pull request', `${run.pullRequest.repo}#${run.pullRequest.number} ${run.pullRequest.title}`]
+            ? [run.pullRequest.kind === 'gitlab' ? 'Merge request' : 'Pull request', `${run.pullRequest.repo}${prNumber(run.pullRequest)} ${run.pullRequest.title}`]
             : ['Ticket', run.ticket ? `${run.ticket.key} ${run.ticket.title}` : 'None: it works on the folder'],
           [run.ticket ? 'Worktree' : run.pullRequest ? 'Checkout' : 'Folder', <span key="v" className="text-xs break-all ct-mono">{run.folder}</span>],
         ]}

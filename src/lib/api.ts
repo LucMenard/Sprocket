@@ -252,9 +252,10 @@ export interface Finding {
   at: string
 }
 
-/** A GitHub pull request a run works on, instead of a ticket (started by PR Reviewer) */
+/** A pull request a run works on, instead of a ticket (started by Difflet): on github.com, a GitHub Enterprise host, or
+ * a GitLab (a merge request) */
 export interface PullRequest {
-  /** `owner/name` */
+  /** `owner/name`, or `group/sub/project` on GitLab */
   repo: string
   number: number
   title: string
@@ -263,6 +264,20 @@ export interface PullRequest {
   headSha: string
   /** The branch it merges into */
   baseRef: string
+  /** Its host when not github.com (`git.acme.net`, `gitlab.acme.net:8443`) */
+  host?: string
+  /** GitHub when not given */
+  kind?: 'github' | 'gitlab'
+}
+
+/** `#412` on GitHub, `!57` on GitLab, as each host writes them */
+export function prNumber(pr: Pick<PullRequest, 'number' | 'kind'>): string {
+  return `${pr.kind === 'gitlab' ? '!' : '#'}${pr.number}`
+}
+
+/** Where a pull request lives, in a few words */
+export function prHostName(pr: Pick<PullRequest, 'host' | 'kind'>): string {
+  return pr.kind === 'gitlab' ? 'GitLab' : pr.host ? 'GitHub Enterprise' : 'GitHub'
 }
 
 export interface Job {

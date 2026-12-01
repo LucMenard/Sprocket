@@ -74,6 +74,8 @@ fn asking_a_reviewer_about_its_work_forks_its_session_on_the_pull_request() {
                 url: "https://github.com/acme/shop/pull/412".into(),
                 head_sha: "3f9c2e1a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9d0".into(),
                 base_ref: "main".into(),
+                host: None,
+                kind: None,
             }),
             folder: w.folder.clone(),
             started_by: "PR Reviewer: Luc".into(),
