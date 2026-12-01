@@ -187,6 +187,7 @@ Environment variables:
 | `SPROCKET_PORT` | Port of the local API (default 47821) |
 | `SPROCKET_VIEW` | Debug builds only: the screen to open on (`runs`, `workflows`…) |
 | `SPROCKET_DATA_DIR` | Debug builds only: another data folder (database, workflows, agent types), to try things apart from the real ones |
+| `SPROCKET_REVIEW_MODEL` | The model that reviews an agent type (default `claude-opus-5-5`) |
 | `SPROCKET_CLAUDE_PATH` | The `claude.exe` the agents use (default: `%USERPROFILE%\.local\bin\claude.exe`, then the `PATH`) |
 
 A release build, as the pipeline makes it (the agent host as one exe beside the app, and the installer):

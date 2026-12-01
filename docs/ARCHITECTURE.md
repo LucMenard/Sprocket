@@ -306,6 +306,24 @@ to an agent type through the workflow its run started with (`runs.workflow_json`
 It covers an agent type's 20 latest runs and 40 signals, within the 200 latest runs. A workflow's own agent type
 (`agents:`) gets none. This is the first slice of docs/adr/0003-agent-types-improve-from-their-runs.md.
 
+### Reviews
+
+A review is one model call that reads a shared agent type's file and its signals, and answers with at most two
+edits to its instructions (`engine/review.rs`, the `review_agent` and `agent_proposals` commands; no screen starts
+one yet). The core builds the prompt and the answer's JSON schema; the host only runs the call
+(`agent-host/src/reviews.ts`): no built-in tool, no MCP server, no settings file and so no `CLAUDE.md`, no saved
+session, no memory of earlier sessions, four turns at most. The host reads what the session says it was given when
+it starts, and ends the review with an error if that is anything but the tool that hands over the answer. The
+signals sit between two markers in the prompt, as what people and agents wrote,
+and a marker quoted inside a signal is taken out.
+
+The review is a row of `agent_proposals` from the start: the file and the signals it read, then its answer as it
+came. Its states so far are `reviewing`, `pending` (answered, waiting for a person) and `failed` (the host's
+error, an answer in another form or with more than two edits, the host going away, or no answer after ten
+minutes, which is noticed when the next review starts). One review of an agent type runs at a time, and it needs
+at least one signal. Nothing in an answer is checked against the file or applied yet: the checks, the diff and the
+card come next. The model is `claude-opus-5-5`, or `SPROCKET_REVIEW_MODEL`.
+
 ## HTTP API (first slice)
 
 | Method and path | What it does | Used by Tracket for |
@@ -354,6 +372,9 @@ NDJSON over stdio, one JSON object per line, versioned in `host.ready`.
 
 `agent` is `{model, ask, tools, mcp, instructions}`. The definitions live in `agent-host/src/protocol.ts` and
 `src-tauri/src/host/protocol.rs`.
+
+Since protocol 9 a review has its own messages: `review.start {reviewId, model, system, prompt, schema}` and
+`review.stop {reviewId}` from the core, `review.ended {reviewId, result, data, costUsd, error}` from the host.
 
 ## Tracket integration, staged
 

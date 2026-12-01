@@ -163,6 +163,19 @@ pub async fn agent_signals(ctx: State<'_, Arc<Ctx>>) -> Result<std::collections:
     ctx.engine.signals()
 }
 
+/// Starts a review of a shared agent type: one model call that reads its file and its signals, and proposes
+/// at most two edits to its instructions. The answer comes later (`agent_proposals`); nothing is applied.
+#[tauri::command]
+pub async fn review_agent(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<crate::engine::ProposalView> {
+    ctx.engine.start_review(&id)
+}
+
+/// The latest reviews and what came of them, of one agent type or of all, newest first.
+#[tauri::command]
+pub async fn agent_proposals(ctx: State<'_, Arc<Ctx>>, agent: Option<String>) -> Result<Vec<crate::engine::ProposalView>> {
+    ctx.engine.proposals(agent.as_deref())
+}
+
 #[tauri::command]
 pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: WorkflowDraft) -> Result<workflow::Workflow> {
     catalog::save_workflow(&dirs(&ctx), &id, draft)

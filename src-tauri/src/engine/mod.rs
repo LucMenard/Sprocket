@@ -11,6 +11,7 @@ mod board;
 mod colleagues;
 mod findings;
 mod pull_request;
+mod review;
 mod team;
 mod signals;
 mod steps;
@@ -33,6 +34,7 @@ use steps::{load_run, Ended, Out};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
+pub use review::ProposalView;
 pub use signals::Signal;
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
@@ -373,7 +375,10 @@ impl Engine {
         let notify = !matches!(event, HostEvent::Message(HostMessage::JobMessage { .. }));
         let result = self.change_and(notify, |conn, out| match event {
             HostEvent::Message(message) => steps::on_host_message(conn, message, out),
-            HostEvent::Exited => steps::interrupt_all(conn, "The agent host stopped"),
+            HostEvent::Exited => {
+                review::interrupt_all(conn, "The agent host stopped")?;
+                steps::interrupt_all(conn, "The agent host stopped")
+            }
         });
         if let Err(e) = result {
             log::warn!("engine: {}", e.message);
@@ -382,7 +387,10 @@ impl Engine {
 
     /// At start: nothing is running yet, so whatever was running before is Interrupted.
     pub fn recover(&self) -> Result<()> {
-        self.change(|conn, _| steps::interrupt_all(conn, "Sprocket was closed while it ran"))
+        self.change(|conn, _| {
+            review::interrupt_all(conn, "Sprocket was closed while it ran")?;
+            steps::interrupt_all(conn, "Sprocket was closed while it ran")
+        })
     }
 
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {
@@ -428,6 +436,23 @@ impl Engine {
     pub fn signals(&self) -> Result<std::collections::BTreeMap<String, Vec<Signal>>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         signals::all(&conn)
+    }
+
+    /// Starts a review of a shared agent type: one model call that reads its file and its signals. Its answer
+    /// comes later, as a proposal.
+    pub fn start_review(&self, agent: &str) -> Result<ProposalView> {
+        self.start_review_with(agent, &review::model())
+    }
+
+    fn start_review_with(&self, agent: &str, model: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, out| review::start(conn, out, &agents_dir, agent, model))
+    }
+
+    /// The latest reviews and what came of them, of one agent type or of all, newest first.
+    pub fn proposals(&self, agent: Option<&str>) -> Result<Vec<ProposalView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        review::list(&conn, agent)
     }
 
     /// The agent session's messages, as the SDK sent them.

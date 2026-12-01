@@ -66,7 +66,8 @@ Attribution reads `runs.workflow_json`, so a signal is tied to the instructions 
 ### 2. The review call
 
 A new kind of job in the agent host, `review`: one session with no tools, no MCP server and no settings sources
-(so no `CLAUDE.md`), and a JSON output schema. Its model is a setting, `claude-opus-5-5` by default.
+(so no `CLAUDE.md`), and a JSON output schema. Its model is `claude-opus-5-5`, or the one `SPROCKET_REVIEW_MODEL`
+names.
 
 The prompt holds the agent type's file, the signals, and one line on each other agent type. Signals written by agents
 or copied from tickets sit between markers and are presented as observations to weigh. The call is told to treat
@@ -132,7 +133,12 @@ draws no conclusion from them.
 1. **Signals** (no model; built 2026-11-30): the queries, and the list of open signals on an agent type. This shows
    whether attribution is right before any call is paid for. Until proposals exist, every signal of the 20 latest
    runs is open, and the notes of rejected proposals are not signals yet.
-2. **The `review` job**: the host's new kind of job and the protocol messages for it.
+2. **The `review` job** (built 2026-11-30): the host's new kind of job and the protocol messages for it. The core
+   side came with it, since a message nothing sends is dead code: the prompt, the answer's form, and the
+   `agent_proposals` table with the states `reviewing`, `pending` and `failed`. Two commands start a review and
+   list them; no screen calls them yet. Not in the prompt yet: the notes of rejected proposals. A late review is
+   noticed when the next one starts. Only a review still going stops a new one; what a pending proposal does to
+   the next review comes with the proposals.
 3. **Proposals**: the table, the checks, the card, apply, edit, reject and dismiss.
 4. **Restore, and the counts before and after.**
 5. Later: reviews of workflows (workflow files need versions first), and a proposal made with no model call when two

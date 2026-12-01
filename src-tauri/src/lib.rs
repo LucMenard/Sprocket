@@ -214,6 +214,8 @@ pub fn run() {
             commands::open_workflow_file,
             commands::list_agents,
             commands::agent_signals,
+            commands::review_agent,
+            commands::agent_proposals,
             commands::save_workflow,
             commands::create_workflow,
             commands::delete_workflow,

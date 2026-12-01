@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::workflow::AskPolicy;
 
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +86,11 @@ pub enum CoreMessage {
     /// The answer to `ask_agent`: the colleague's answer, or why there is none
     #[serde(rename = "colleague.answer", rename_all = "camelCase")]
     ColleagueAnswer { request_id: String, text: String, error: bool },
+    /// A review of an agent type: one session with no tools at all, whose answer follows `schema`
+    #[serde(rename = "review.start", rename_all = "camelCase")]
+    ReviewStart { review_id: String, model: String, system: String, prompt: String, schema: Value },
+    #[serde(rename = "review.stop", rename_all = "camelCase")]
+    ReviewStop { review_id: String },
 }
 
 #[derive(Serialize, Debug, Clone, Copy)]
@@ -141,6 +146,17 @@ pub enum HostMessage {
     /// A team's lead ends the step with its result (answered by board.answer)
     #[serde(rename = "team.finish", rename_all = "camelCase")]
     TeamFinish { request_id: String, job_id: String, summary: String },
+    /// A review's answer (`data`, following its schema), or why there is none
+    #[serde(rename = "review.ended", rename_all = "camelCase")]
+    ReviewEnded {
+        review_id: String,
+        result: String,
+        #[serde(default)]
+        data: Option<Value>,
+        cost_usd: Option<f64>,
+        #[serde(default)]
+        error: Option<String>,
+    },
 }
 
 #[cfg(test)]
