@@ -206,6 +206,28 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (question_id, seq)
     );
     "#,
+    // 14: reviews of agent types. The file and the signals a review read, its answer as it came, and what a
+    // person decided about it
+    r#"
+    CREATE TABLE agent_proposals (
+        id          TEXT PRIMARY KEY,
+        agent       TEXT NOT NULL,
+        state       TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        before      TEXT NOT NULL,
+        after       TEXT,
+        signals     TEXT NOT NULL,
+        answer      TEXT,
+        problem     TEXT,
+        note        TEXT,
+        cost_usd    REAL,
+        created_at  TEXT NOT NULL,
+        ended_at    TEXT,
+        decided_by  TEXT,
+        decided_at  TEXT
+    );
+    CREATE INDEX agent_proposals_by_agent ON agent_proposals (agent, created_at DESC);
+    "#,
 ];
 
 /// The time as SQLite writes it everywhere: `2026-11-25T09:30:00.123Z`.

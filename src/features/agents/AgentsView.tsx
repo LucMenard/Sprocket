@@ -7,9 +7,13 @@ import { useWorkflows } from '@/features/workflows/useWorkflows'
 import { api, type AgentType, type AppError } from '@/lib/api'
 import { workLabel } from '@/lib/format'
 import { useNav } from '@/lib/nav'
-import { useMcpServers } from '@/lib/queries'
+import { useAgentSignals, useMcpServers, useProposals } from '@/lib/queries'
 import { agentOf, allSteps } from '@/lib/steps'
 import { AgentEditor } from './AgentEditor'
+import { ProposalCard } from './ProposalCard'
+import { ReviewStatus } from './ReviewStatus'
+import { SignalCount, SignalList } from './SignalList'
+import { useAgentSelection } from './useAgentSelection'
 import { useAgents } from './useAgents'
 
 const NEW_AGENT = { description: null, model: 'claude-sonnet-5-5', ask: 'before-writes' as const, tools: [], mcp: [], instructions: null, board: true, colleagues: true, allowBash: [] }
@@ -20,12 +24,15 @@ export function AgentsView() {
   const workflows = useWorkflows().data?.workflows ?? []
   const runs = useRuns().data ?? []
   const mcpServers = (useMcpServers().data?.servers ?? []).map((s) => s.name)
+  const signals = useAgentSignals().data ?? {}
+  const proposals = useProposals().data ?? []
   const go = useNav((s) => s.go)
   const selectRun = useRunSelection((s) => s.select)
   const shared = agents.data?.agents ?? []
   // Agent types still defined inside a workflow file
   const local = workflows.flatMap((w) => w.agents.filter((a) => !a.shared).map((agent) => ({ workflow: w, agent })))
-  const [selected, setSelected] = useState<string | null>(null)
+  const selected = useAgentSelection((s) => s.selected)
+  const setSelected = useAgentSelection((s) => s.select)
   const [newName, setNewName] = useState<string | null>(null)
   const current = shared.find((a) => `shared/${a.id}` === selected) ?? (selected ? undefined : shared[0])
   const currentLocal = local.find((l) => `local/${l.workflow.id}/${l.agent.id}` === selected)
@@ -51,6 +58,13 @@ export function AgentsView() {
   })
 
   const shown = current ?? currentLocal?.agent
+  // The reviews of the shared agent type shown, newest first, and the proposal waiting for a decision
+  const reviews = current ? proposals.filter((p) => p.agent === current.id) : []
+  const proposal = reviews.find((p) => p.state === 'pending')
+  const openRun = (id: string) => {
+    selectRun(id)
+    go('runs')
+  }
   const usedIn = shown ? workflows.filter((w) => allSteps(w.steps).some((s) => s.agent === shown.id || !!s.team?.members.includes(shown.id)) && w.agents.some((a) => a.id === shown.id && a.shared === shown.shared)) : []
   const working = shown
     ? runs.flatMap((run) =>
@@ -94,6 +108,7 @@ export function AgentsView() {
                   <span className="truncate font-semibold">{a.id}</span>
                   <span className="truncate text-xs text-ct-text-3">{a.model}</span>
                 </span>
+                <SignalCount count={signals[a.id]?.length ?? 0} />
               </button>
             ))}
             {agents.data?.problems.map((p) => (
@@ -126,7 +141,23 @@ export function AgentsView() {
         <ResizableHandle />
         <ResizablePanel id="agents-detail" defaultSize="52%" minSize="30%">
           <main className="h-full overflow-y-auto px-9 py-7">
-            {current && <AgentEditor key={current.id} agent={current} mcpServers={mcpServers} usedBy={usedIn.map((w) => w.name)} onDeleted={() => setSelected(null)} />}
+            {current && proposal && (
+              <div className="mb-6">
+                <ProposalCard key={proposal.id} proposal={proposal} onOpenRun={openRun} />
+              </div>
+            )}
+            {current && (
+              // Mounted again when the file changes under it (a proposal applied), so it shows what was saved
+              <AgentEditor
+                key={`${current.id}
+${current.description ?? ''}
+${current.instructions ?? ''}`}
+                agent={current}
+                mcpServers={mcpServers}
+                usedBy={usedIn.map((w) => w.name)}
+                onDeleted={() => setSelected(null)}
+              />
+            )}
             {!current && currentLocal && (
               <div className="flex flex-col gap-4">
                 <span className="text-[13px] text-ct-text-3">Agent type in {currentLocal.workflow.name}</span>
@@ -198,6 +229,12 @@ export function AgentsView() {
                   </button>
                 ))}
               </div>
+              {current && (
+                <>
+                  <SignalList signals={signals[current.id] ?? []} onOpenRun={openRun} />
+                  <ReviewStatus agent={current.id} signals={(signals[current.id] ?? []).length} latest={reviews[0]} />
+                </>
+              )}
             </aside>
           )}
         </ResizablePanel>

@@ -91,7 +91,15 @@ Windows only for now.
     the workflow with the same rules as loading, and writes nothing when it fails.
   - Agents: an editor for the shared agent types: model, tools, MCP servers, when to ask a human, instructions and
     description. New and Delete are there too; an agent type still used by a workflow can't be deleted. Agent types
-    still defined inside a workflow file are listed apart, with "Move to shared".
+    still defined inside a workflow file are listed apart, with "Move to shared". Beside a shared agent type, "From
+    its latest runs" lists what went wrong for it: gates rejected with their reason, tool calls someone refused,
+    failed steps, reviews with blocking findings on its work, and the notes people wrote on the board. It reads the
+    agent type's 20 latest runs, and a click opens the run. From three on, the list of agent types shows the count.
+    "Review this agent type" has one model call read the agent type's file and those signals, and propose at most
+    two edits to its instructions. The proposal shows above the editor and under "Waiting on you": why, the change
+    line by line as the app worked it out, the signals it rests on, and what belongs elsewhere. You apply it,
+    change it first, reject it with a note the next review reads, or dismiss it. Nothing is applied otherwise, and a
+    proposal can't touch the model, the tools, the MCP servers or when the agent asks.
   - Integrations: the Tracket connection (address, token, recent calls) and the MCP servers the agents see. Rules,
     status mapping and write-back to Jira are marked as coming later.
 - **Window.** Borderless, with a tray icon. Closing the window keeps runs going in the tray. A second launch brings
@@ -194,6 +202,7 @@ Environment variables:
 | `SPROCKET_PORT` | Port of the local API (default 47821) |
 | `SPROCKET_VIEW` | Debug builds only: the screen to open on (`runs`, `workflows`…) |
 | `SPROCKET_DATA_DIR` | Debug builds only: another data folder (database, workflows, agent types), to try things apart from the real ones |
+| `SPROCKET_REVIEW_MODEL` | The model that reviews an agent type (default `claude-opus-5-5`) |
 | `SPROCKET_CLAUDE_PATH` | The `claude.exe` the agents use (default: `%USERPROFILE%\.local\bin\claude.exe`, then the `PATH`) |
 
 A release build, as the pipeline makes it (the agent host as one exe beside the app, and the installer):

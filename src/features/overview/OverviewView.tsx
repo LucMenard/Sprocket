@@ -1,13 +1,14 @@
 import { Empty, Section } from '@/components/Section'
 import { ApprovalCard } from '@/features/approvals/ApprovalCard'
 import { useRuns } from '@/features/runs/useRuns'
+import { useAgentSelection } from '@/features/agents/useAgentSelection'
 import { useRunSelection } from '@/features/runs/useRunSelection'
 import { useWorkflows } from '@/features/workflows/useWorkflows'
 import { describe, isAttention } from '@/lib/activity'
 import type { Run } from '@/lib/api'
 import { when, workLabel } from '@/lib/format'
 import { useNav } from '@/lib/nav'
-import { useActivity } from '@/lib/queries'
+import { useActivity, useProposals } from '@/lib/queries'
 import { agentOf } from '@/lib/steps'
 import { RecentRuns } from './RecentRuns'
 
@@ -43,6 +44,10 @@ export function OverviewView() {
   const select = useRunSelection((s) => s.select)
 
   const waiting = runs.flatMap((run) => run.approvals.map((approval) => ({ run, approval })))
+  // Proposals to improve an agent type, waiting for a decision: decided on the agent type itself
+  const proposals = (useProposals().data ?? []).filter((p) => p.state === 'pending')
+  const selectAgent = useAgentSelection((s) => s.select)
+  const pending = waiting.length + proposals.length
   const active = runs.filter((r) => r.state === 'running' || r.state === 'waiting').length
   // "Today" as of when the runs were fetched, so rendering stays pure
   const today = new Date(dataUpdatedAt).toDateString()
@@ -60,19 +65,45 @@ export function OverviewView() {
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
         <Stat label="Active runs" value={active} />
-        <Stat label="Waiting on you" value={waiting.length} />
+        <Stat label="Waiting on you" value={pending} />
         <Stat label="Agents busy" value={`${busy} of ${agents.length}`} />
         <Stat label="Failed today" value={failedToday} />
       </div>
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <Section title="Waiting on you" aside={<span className="text-xs text-ct-text-3">{waiting.length} pending</span>}>
-            {waiting.length === 0 ? (
-              <Empty>Nothing to approve right now.</Empty>
-            ) : (
-              waiting.map(({ run, approval }) => <ApprovalCard key={approval.id} approval={approval} run={run} showRun />)
-            )}
+          <Section title="Waiting on you" aside={<span className="text-xs text-ct-text-3">{pending} pending</span>}>
+            {pending === 0 && <Empty>Nothing to approve right now.</Empty>}
+            {waiting.map(({ run, approval }) => (
+              <ApprovalCard key={approval.id} approval={approval} run={run} showRun />
+            ))}
+            {proposals.map((p) => (
+              <div
+                key={p.id}
+                className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
+                style={{ background: 'var(--ct-wait-card-bg)', borderColor: 'var(--ct-wait-card-border)' }}
+              >
+                <span className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5">
+                  <span className="font-semibold">
+                    A proposal for the {p.agent} agent type: {p.answer?.title}
+                  </span>
+                  <span className="text-xs text-ct-text-2">
+                    From a review of its latest runs · {when(p.endedAt)}
+                    {p.stale ? ' · the agent type changed since' : ''}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="ct-btn ct-btn-sm"
+                  onClick={() => {
+                    selectAgent(`shared/${p.agent}`)
+                    go('agents')
+                  }}
+                >
+                  Open the proposal
+                </button>
+              </div>
+            ))}
           </Section>
 
           <Section

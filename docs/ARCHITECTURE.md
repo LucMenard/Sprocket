@@ -289,6 +289,60 @@ The Workflows and Agents screens edit these files. A save is checked with the sa
 written, and the file is replaced in one step (written beside it, then moved). Saving rewrites the YAML, so comments
 written by hand are lost: the editor owns the files.
 
+### Signals
+
+What went wrong for a shared agent type in its latest runs, read from what the core already stores
+(`engine/signals.rs`, the `agent_signals` command). Nothing is written, and no model is called. A signal is put down
+to an agent type through the workflow its run started with (`runs.workflow_json`):
+
+| Signal | Read from | Put down to |
+| --- | --- | --- |
+| `rejection` | a rejected gate (`approvals`), with its reason and the start of its summary | the agent type of the gate's `onReject` step; a team's lead |
+| `toolDenied` | a rejected tool ask, with the tool and the start of its input | the agent type of the job that asked |
+| `failure` | a job that ended `failed` (one the app interrupted is none, nor a team member stopped by a stop rule) | the job's agent type |
+| `findings` | a step whose JSON output has `blocking` above 0 | the agent type of each step its `input` reads |
+| `note` | a note a person posted on the board | the agent type or step it is for; for everyone, the agents at work then |
+
+It covers an agent type's 20 latest runs and 40 signals, within the 200 latest runs. A workflow's own agent type
+(`agents:`) gets none. This is the first slice of docs/adr/0003-agent-types-improve-from-their-runs.md.
+
+### Reviews
+
+A review is one model call that reads a shared agent type's file and its signals, and answers with at most two
+edits to its instructions (`engine/review.rs`; "Review this agent type" in the Agents screen starts one, with the
+`review_agent` command). The core builds the prompt and the answer's JSON schema; the host only runs the call
+(`agent-host/src/reviews.ts`): no built-in tool, no MCP server, no settings file and so no `CLAUDE.md`, no saved
+session, no memory of earlier sessions, four turns at most. The host reads what the session says it was given when
+it starts, and ends the review with an error if that is anything but the tool that hands over the answer. The
+signals sit between two markers in the prompt, as what people and agents wrote,
+and a marker quoted inside a signal is taken out.
+
+The review is a row of `agent_proposals` from the start: the file and the signals it read, then its answer as it
+came. It needs at least one open signal, and the model is `claude-opus-5-5`, or `SPROCKET_REVIEW_MODEL`.
+
+| State | What it is |
+| --- | --- |
+| `reviewing` | the call is going; `failed` after ten minutes, noticed when the reviews are read or one starts |
+| `pending` | a proposal waiting for a person: the answer passed the checks |
+| `empty` | the review proposed nothing; its reasons are shown, and it can be dismissed |
+| `refused` | the answer didn't pass the checks; the reason is kept with what it proposed |
+| `failed` | the host's error, an answer in another form or with more than two edits, the host going away |
+| `applied`, `rejected`, `dismissed` | what a person decided |
+
+**The checks** (`change` in `engine/review.rs`). The core applies the edits itself to the instructions of the file
+the review read, and its own line diff is what the card shows. Refused: an edit that cites no signal or one the
+review was not given, a text to find that is absent or there more than once, more than 20 lines added and removed,
+more than 4,000 characters, no instructions left, no change, or a result the editor's save would refuse. Flagged on
+the card: "Removes a rule".
+
+**The decisions** (`apply_proposal`, `reject_proposal`, `dismiss_proposal`). Apply goes through the same save as the
+editor, and is refused when the file is no longer the one the review read; the person may change the instructions
+first, under the same limits. Reject needs a note, which the next review is given, and leaves the signals open.
+Dismiss and Apply use the signals up: `agent_signals` and the next review only see the open ones. One review or
+pending proposal at a time for an agent type; a pending one whose file changed gives way to a new review, and
+deleting the agent type ends what waited for it. Pending proposals also show under "Waiting on you" and count in
+the header.
+
 ## HTTP API (first slice)
 
 | Method and path | What it does | Used by Tracket for |
@@ -337,6 +391,9 @@ NDJSON over stdio, one JSON object per line, versioned in `host.ready`.
 
 `agent` is `{model, ask, tools, mcp, instructions}`. The definitions live in `agent-host/src/protocol.ts` and
 `src-tauri/src/host/protocol.rs`.
+
+Since protocol 10 a review has its own messages: `review.start {reviewId, model, system, prompt, schema}` and
+`review.stop {reviewId}` from the core, `review.ended {reviewId, result, data, costUsd, error}` from the host.
 
 ## Tracket integration, staged
 

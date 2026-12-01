@@ -475,7 +475,13 @@ mod tests {
     #[test]
     fn moves_a_workflows_own_agent_to_the_shared_ones() {
         let (_d, dirs) = dirs();
-        let yaml = "name: Own\nagents:\n  planner:\n    model: claude-opus-5-5\n    ask: never\n    tools: [Read, Grep, Glob, WebSearch]\n    mcp: [Atlassian2]\n    instructions: You plan changes. You never edit files.\n  helper:\n    model: m\n    ask: never\nsteps:\n- id: a\n  agent: planner\n- id: b\n  agent: helper\n";
+        // The shared planner example without its description, as the workflow's own agent type
+        let planner: String = include_str!("../../agents/planner.yaml")
+            .lines()
+            .filter(|l| !l.starts_with("description:"))
+            .map(|l| format!("    {l}\n"))
+            .collect();
+        let yaml = format!("name: Own\nagents:\n  planner:\n{planner}  helper:\n    model: m\n    ask: never\nsteps:\n- id: a\n  agent: planner\n- id: b\n  agent: helper\n");
         std::fs::write(dirs.workflows.join("own.yaml"), yaml).unwrap();
         // Same as the shared example but for the description: folded into it
         assert!(share_agent(&dirs, "own", "planner").unwrap().shared);

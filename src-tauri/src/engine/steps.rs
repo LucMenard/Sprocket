@@ -1386,6 +1386,9 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
             refresh_waiting(conn, &steps_run_of(conn, &job_id)?)?;
         }
         // Handled by the host supervisor
+        HostMessage::ReviewEnded { review_id, result, data, cost_usd, error } => {
+            super::review::ended(conn, &review_id, &result, data.as_ref(), cost_usd, error.as_deref())?;
+        }
         HostMessage::Ready { .. } | HostMessage::Error { .. } => {}
     }
     Ok(())

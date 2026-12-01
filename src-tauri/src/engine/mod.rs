@@ -11,8 +11,10 @@ mod board;
 mod colleagues;
 mod findings;
 mod pull_request;
+mod review;
 mod questions;
 mod team;
+mod signals;
 mod steps;
 mod talk;
 pub mod triggers;
@@ -33,6 +35,8 @@ use steps::{load_run, Ended, Out};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
+pub use review::{Edited, ProposalView};
+pub use signals::Signal;
 pub use questions::{NewQuestion, QuestionView};
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
 
@@ -379,6 +383,7 @@ impl Engine {
                 steps::on_host_message(conn, message, out)
             }
             HostEvent::Exited => {
+                review::interrupt_all(conn, "The agent host stopped")?;
                 questions::interrupt_all(conn, "The agent host stopped")?;
                 steps::interrupt_all(conn, "The agent host stopped")
             }
@@ -391,6 +396,7 @@ impl Engine {
     /// At start: nothing is running yet, so whatever was running before is Interrupted.
     pub fn recover(&self) -> Result<()> {
         self.change(|conn, _| {
+            review::interrupt_all(conn, "Sprocket was closed while it ran")?;
             questions::interrupt_all(conn, "Sprocket was closed while it was answered")?;
             steps::interrupt_all(conn, "Sprocket was closed while it ran")
         })
@@ -461,6 +467,57 @@ impl Engine {
     pub fn mcp_servers(&self) -> Result<McpServers> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         views::mcp_servers(&conn)
+    }
+
+    /// What went wrong for each shared agent type in its latest runs, newest first: the signals no applied or
+    /// dismissed proposal has used up.
+    pub fn signals(&self) -> Result<std::collections::BTreeMap<String, Vec<Signal>>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        review::open_signals(&conn)
+    }
+
+    /// Starts a review of a shared agent type: one model call that reads its file and its signals. Its answer
+    /// comes later, as a proposal.
+    pub fn start_review(&self, agent: &str) -> Result<ProposalView> {
+        self.start_review_with(agent, &review::model())
+    }
+
+    fn start_review_with(&self, agent: &str, model: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, out| review::start(conn, out, &agents_dir, agent, model))
+    }
+
+    /// The latest reviews and what came of them, of one agent type or of all, newest first.
+    pub fn proposals(&self, agent: Option<&str>) -> Result<Vec<ProposalView>> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        // Reading them is also when a review that never answered is given up. The UI isn't told: it is the one asking
+        self.change_and(false, |conn, out| {
+            review::expire(conn, out)?;
+            review::list(conn, &agents_dir, agent)
+        })
+    }
+
+    /// A shared agent type was deleted: its review or proposal still waiting ends there.
+    pub fn agent_deleted(&self, agent: &str) -> Result<()> {
+        self.change(|conn, _| review::agent_deleted(conn, agent))
+    }
+
+    /// Applies a pending proposal to its agent type, as it is or as the person changed it first.
+    pub fn apply_proposal(&self, id: &str, by: &str, edited: Option<Edited>) -> Result<ProposalView> {
+        let dirs = crate::catalog::Dirs::new(&self.workflows_dir);
+        self.change(|conn, _| review::apply(conn, &dirs, id, by, edited))
+    }
+
+    /// Rejects a pending proposal with a note, which the next review of the agent type reads.
+    pub fn reject_proposal(&self, id: &str, by: &str, note: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, _| review::reject(conn, &agents_dir, id, by, note))
+    }
+
+    /// Closes a proposal with no note; the signals it read don't come back.
+    pub fn dismiss_proposal(&self, id: &str, by: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, _| review::dismiss(conn, &agents_dir, id, by))
     }
 
     /// The agent session's messages, as the SDK sent them.

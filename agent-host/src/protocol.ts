@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 9
+export const PROTOCOL = 10
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -61,6 +61,9 @@ export type CoreMessage =
   | { type: 'tool.answer'; askId: string; behavior: 'allow' | 'deny'; message?: string }
   | { type: 'board.answer'; requestId: string; text: string; error: boolean }
   | { type: 'colleague.answer'; requestId: string; text: string; error: boolean }
+  /** A review of an agent type: one session with no tools at all, whose answer follows `schema` */
+  | { type: 'review.start'; reviewId: string; model: string; system: string; prompt: string; schema: JsonSchema }
+  | { type: 'review.stop'; reviewId: string }
 
 export type HostMessage =
   | { type: 'host.ready'; protocol: number; sdk: string; claudeCode: string }
@@ -86,3 +89,5 @@ export type HostMessage =
   | { type: 'board.wait'; requestId: string; jobId: string }
   | { type: 'team.finish'; requestId: string; jobId: string; summary: string }
   | { type: 'finding.report'; requestId: string; jobId: string; finding: Finding }
+  /** A review's answer (`data`, following its schema), or why there is none */
+  | { type: 'review.ended'; reviewId: string; result: 'success' | 'error' | 'stopped'; data?: unknown; costUsd: number | null; error?: string }

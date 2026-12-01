@@ -194,7 +194,7 @@ pub fn on_finish(conn: &Connection, request_id: String, job_id: &str, summary: &
 }
 
 /// Whether a member's failure is one of the stop rules.
-fn limit_hit(why: &str) -> Option<&'static str> {
+pub(super) fn limit_hit(why: &str) -> Option<&'static str> {
     if why.contains("max_turns") {
         Some("turn limit")
     } else if why.contains("max_budget") {

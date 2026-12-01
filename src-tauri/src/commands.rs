@@ -156,6 +156,50 @@ pub async fn list_agents(ctx: State<'_, Arc<Ctx>>) -> Result<AgentListView> {
     Ok(AgentListView { agents: list.agents, problems: list.problems })
 }
 
+/// What went wrong for each shared agent type in its latest runs: rejections, refused tool calls, failures,
+/// blocking review findings and people's notes. By agent type, newest first.
+#[tauri::command]
+pub async fn agent_signals(ctx: State<'_, Arc<Ctx>>) -> Result<std::collections::BTreeMap<String, Vec<crate::engine::Signal>>> {
+    ctx.engine.signals()
+}
+
+/// Starts a review of a shared agent type: one model call that reads its file and its signals, and proposes
+/// at most two edits to its instructions. The answer comes later (`agent_proposals`); nothing is applied.
+#[tauri::command]
+pub async fn review_agent(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<crate::engine::ProposalView> {
+    ctx.engine.start_review(&id)
+}
+
+/// The latest reviews and what came of them, of one agent type or of all, newest first.
+#[tauri::command]
+pub async fn agent_proposals(ctx: State<'_, Arc<Ctx>>, agent: Option<String>) -> Result<Vec<crate::engine::ProposalView>> {
+    ctx.engine.proposals(agent.as_deref())
+}
+
+/// The person at this computer, as the one who decided.
+fn me() -> String {
+    std::env::var("USERNAME").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "You".into())
+}
+
+/// Applies a pending proposal to its agent type's file: as proposed, or with the instructions (and description)
+/// the person wrote instead.
+#[tauri::command]
+pub async fn apply_proposal(ctx: State<'_, Arc<Ctx>>, id: String, edited: Option<crate::engine::Edited>) -> Result<crate::engine::ProposalView> {
+    ctx.engine.apply_proposal(&id, &me(), edited)
+}
+
+/// Rejects a pending proposal with a note: the next review of the agent type reads it.
+#[tauri::command]
+pub async fn reject_proposal(ctx: State<'_, Arc<Ctx>>, id: String, note: String) -> Result<crate::engine::ProposalView> {
+    ctx.engine.reject_proposal(&id, &me(), &note)
+}
+
+/// Closes a proposal with no note; the signals it read don't come back.
+#[tauri::command]
+pub async fn dismiss_proposal(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<crate::engine::ProposalView> {
+    ctx.engine.dismiss_proposal(&id, &me())
+}
+
 #[tauri::command]
 pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: WorkflowDraft) -> Result<workflow::Workflow> {
     catalog::save_workflow(&dirs(&ctx), &id, draft)
@@ -188,7 +232,8 @@ pub async fn save_agent(ctx: State<'_, Arc<Ctx>>, id: String, draft: AgentDraft,
 
 #[tauri::command]
 pub async fn delete_agent(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
-    catalog::delete_agent(&dirs(&ctx), &id)
+    catalog::delete_agent(&dirs(&ctx), &id)?;
+    ctx.engine.agent_deleted(&id)
 }
 
 #[tauri::command]
