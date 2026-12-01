@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 8
+export const PROTOCOL = 9
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -30,6 +30,8 @@ export interface AgentSpec {
   userSettingsOnly: boolean
   /** Its step reports each problem it finds with report_finding */
   findings: boolean
+  /** Reads only inside its folder, and no MCP server is even started (a question); see paths.ts */
+  folderOnly: boolean
 }
 
 /** One problem a reviewing agent reports; the core checks it (src-tauri/src/engine/findings.rs) */
@@ -51,6 +53,8 @@ export type JsonSchema = Record<string, unknown>
 export type CoreMessage =
   | { type: 'job.start'; jobId: string; cwd: string; prompt: string; agent: AgentSpec; outputSchema: JsonSchema | null }
   | { type: 'job.resume'; jobId: string; cwd: string; sdkSessionId: string; prompt: string; agent: AgentSpec; outputSchema: JsonSchema | null }
+  /** A new session from a copy of `sdkSessionId` (a question about a job's work): that session stays as it was */
+  | { type: 'job.fork'; jobId: string; cwd: string; sdkSessionId: string; prompt: string; agent: AgentSpec }
   | { type: 'job.stop'; jobId: string }
   /** A person's message to a running job's agent: it reads it at its next turn */
   | { type: 'job.say'; jobId: string; text: string }

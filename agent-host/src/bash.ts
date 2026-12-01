@@ -3,7 +3,7 @@
 // `~`, variables, substitutions, joins, pipes, redirections) ever gets through. Anything else is asked about as usual.
 
 /** A plain word: what bash passes on as it is. No quotes, globs, `~`, `$`, `%`, escapes, spaces or control characters */
-const PLAIN_WORD = /^[A-Za-z0-9_.\/:@^,+=-]+$/
+const PLAIN_WORD = /^[A-Za-z0-9_./:@^,+=-]+$/
 
 /**
  * Options that write a file, run another program, or read a file outside the checkout, even in a command that

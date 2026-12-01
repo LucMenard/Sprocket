@@ -176,6 +176,36 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX findings_by_run ON findings (run_id, id);
     CREATE INDEX findings_by_job ON findings (job_id);
     "#,
+    // 13: questions, a quick read-only exchange with an agent outside any run (PR Reviewer's "Explain"), and their
+    // turns: the first question and each follow-up, with its answer
+    r#"
+    CREATE TABLE questions (
+        id              TEXT PRIMARY KEY,
+        agent_type      TEXT NOT NULL,
+        folder          TEXT NOT NULL,
+        context         TEXT NOT NULL,
+        pr_key          TEXT,
+        pull_request    TEXT,
+        ticket_key      TEXT,
+        from_job        TEXT,
+        asked_by        TEXT NOT NULL,
+        state           TEXT NOT NULL,
+        sdk_session_id  TEXT,
+        cost_usd        REAL,
+        error           TEXT,
+        created_at      TEXT NOT NULL,
+        ended_at        TEXT
+    );
+    CREATE INDEX questions_running ON questions (state);
+    CREATE TABLE question_turns (
+        question_id  TEXT NOT NULL REFERENCES questions (id),
+        seq          INTEGER NOT NULL,
+        question     TEXT NOT NULL,
+        answer       TEXT,
+        at           TEXT NOT NULL,
+        PRIMARY KEY (question_id, seq)
+    );
+    "#,
 ];
 
 /// The time as SQLite writes it everywhere: `2026-11-25T09:30:00.123Z`.
