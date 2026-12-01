@@ -95,6 +95,11 @@ Windows only for now.
     its latest runs" lists what went wrong for it: gates rejected with their reason, tool calls someone refused,
     failed steps, reviews with blocking findings on its work, and the notes people wrote on the board. It reads the
     agent type's 20 latest runs, and a click opens the run. From three on, the list of agent types shows the count.
+    "Review this agent type" has one model call read the agent type's file and those signals, and propose at most
+    two edits to its instructions. The proposal shows above the editor and under "Waiting on you": why, the change
+    line by line as the app worked it out, the signals it rests on, and what belongs elsewhere. You apply it,
+    change it first, reject it with a note the next review reads, or dismiss it. Nothing is applied otherwise, and a
+    proposal can't touch the model, the tools, the MCP servers or when the agent asks.
   - Integrations: the Tracket connection (address, token, recent calls) and the MCP servers the agents see. Rules,
     status mapping and write-back to Jira are marked as coming later.
 - **Window.** Borderless, with a tray icon. Closing the window keeps runs going in the tray. A second launch brings

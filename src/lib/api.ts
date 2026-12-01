@@ -384,6 +384,68 @@ export interface Signal {
   context: string | null
 }
 
+export interface ProposalEdit {
+  /** Text of the instructions to replace, found once; empty adds `replace` at the end */
+  find: string
+  replace: string
+  /** Ids of the signals it rests on */
+  signals: string[]
+}
+
+/** What a review answered */
+export interface ProposalAnswer {
+  title: string
+  rationale: string
+  edits: ProposalEdit[]
+  description: string | null
+  /** Lessons that belong somewhere else than this agent type's instructions */
+  elsewhere: { where: string; lesson: string; signals: string[] }[]
+}
+
+export interface DiffLine {
+  kind: 'same' | 'add' | 'remove'
+  text: string
+}
+
+/** What a proposal would make of the agent type, as the core worked it out */
+export interface ProposalChange {
+  instructions: string
+  /** null: the description stays as it is */
+  description: string | null
+  diff: DiffLine[]
+  /** What to notice before applying: "Removes a rule" */
+  flags: string[]
+}
+
+/**
+ * `reviewing`; then `pending` (waiting for you), `empty` (the review proposed nothing), `refused` (its answer
+ * didn't pass the checks) or `failed`; then `applied`, `rejected` or `dismissed`.
+ */
+export type ProposalState = 'reviewing' | 'pending' | 'empty' | 'refused' | 'failed' | 'applied' | 'rejected' | 'dismissed'
+
+/** A review of a shared agent type and what came of it. */
+export interface Proposal {
+  id: string
+  agent: string
+  state: ProposalState
+  model: string
+  answer: ProposalAnswer | null
+  change: ProposalChange | null
+  /** Pending, and the agent type changed since the review read it: it can't be applied any more */
+  stale: boolean
+  /** The signals the review read */
+  signals: Signal[]
+  /** Why it failed or was refused */
+  problem: string | null
+  /** Your note, on a rejected one */
+  note: string | null
+  costUsd: number | null
+  createdAt: string
+  endedAt: string | null
+  decidedBy: string | null
+  decidedAt: string | null
+}
+
 /** A note on a run's board, by one of its agents or by a person. */
 export interface Note {
   id: number
@@ -439,6 +501,17 @@ export const api = {
   agents: () => call<AgentList>('list_agents'),
   /** What went wrong for each shared agent type in its latest runs, by agent type, newest first */
   agentSignals: () => call<Record<string, Signal[]>>('agent_signals'),
+  /** Starts a review of a shared agent type: one model call, whose answer comes later as a proposal */
+  reviewAgent: (id: string) => call<Proposal>('review_agent', { id }),
+  /** The latest reviews and what came of them, newest first */
+  proposals: (agent?: string) => call<Proposal[]>('agent_proposals', { agent: agent ?? null }),
+  /** Applies a pending proposal, as proposed or with the instructions you wrote instead */
+  applyProposal: (id: string, edited?: { instructions: string; description: string | null }) =>
+    call<Proposal>('apply_proposal', { id, edited: edited ?? null }),
+  /** Rejects a pending proposal; the next review of the agent type reads the note */
+  rejectProposal: (id: string, note: string) => call<Proposal>('reject_proposal', { id, note }),
+  /** Closes a proposal with no note; the signals it read don't come back */
+  dismissProposal: (id: string) => call<Proposal>('dismiss_proposal', { id }),
   saveWorkflow: (id: string, draft: WorkflowDraft) => call<Workflow>('save_workflow', { id, draft }),
   createWorkflow: (name: string) => call<Workflow>('create_workflow', { name }),
   deleteWorkflow: (id: string) => call<void>('delete_workflow', { id }),

@@ -35,7 +35,7 @@ use steps::{load_run, Ended, Out};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
-pub use review::ProposalView;
+pub use review::{Edited, ProposalView};
 pub use signals::Signal;
 pub use questions::{NewQuestion, QuestionView};
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
@@ -469,10 +469,11 @@ impl Engine {
         views::mcp_servers(&conn)
     }
 
-    /// What went wrong for each shared agent type in its latest runs, newest first.
+    /// What went wrong for each shared agent type in its latest runs, newest first: the signals no applied or
+    /// dismissed proposal has used up.
     pub fn signals(&self) -> Result<std::collections::BTreeMap<String, Vec<Signal>>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
-        signals::all(&conn)
+        review::open_signals(&conn)
     }
 
     /// Starts a review of a shared agent type: one model call that reads its file and its signals. Its answer
@@ -488,8 +489,35 @@ impl Engine {
 
     /// The latest reviews and what came of them, of one agent type or of all, newest first.
     pub fn proposals(&self, agent: Option<&str>) -> Result<Vec<ProposalView>> {
-        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
-        review::list(&conn, agent)
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        // Reading them is also when a review that never answered is given up. The UI isn't told: it is the one asking
+        self.change_and(false, |conn, out| {
+            review::expire(conn, out)?;
+            review::list(conn, &agents_dir, agent)
+        })
+    }
+
+    /// A shared agent type was deleted: its review or proposal still waiting ends there.
+    pub fn agent_deleted(&self, agent: &str) -> Result<()> {
+        self.change(|conn, _| review::agent_deleted(conn, agent))
+    }
+
+    /// Applies a pending proposal to its agent type, as it is or as the person changed it first.
+    pub fn apply_proposal(&self, id: &str, by: &str, edited: Option<Edited>) -> Result<ProposalView> {
+        let dirs = crate::catalog::Dirs::new(&self.workflows_dir);
+        self.change(|conn, _| review::apply(conn, &dirs, id, by, edited))
+    }
+
+    /// Rejects a pending proposal with a note, which the next review of the agent type reads.
+    pub fn reject_proposal(&self, id: &str, by: &str, note: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, _| review::reject(conn, &agents_dir, id, by, note))
+    }
+
+    /// Closes a proposal with no note; the signals it read don't come back.
+    pub fn dismiss_proposal(&self, id: &str, by: &str) -> Result<ProposalView> {
+        let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
+        self.change(|conn, _| review::dismiss(conn, &agents_dir, id, by))
     }
 
     /// The agent session's messages, as the SDK sent them.

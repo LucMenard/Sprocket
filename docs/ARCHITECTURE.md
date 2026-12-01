@@ -309,8 +309,8 @@ It covers an agent type's 20 latest runs and 40 signals, within the 200 latest r
 ### Reviews
 
 A review is one model call that reads a shared agent type's file and its signals, and answers with at most two
-edits to its instructions (`engine/review.rs`, the `review_agent` and `agent_proposals` commands; no screen starts
-one yet). The core builds the prompt and the answer's JSON schema; the host only runs the call
+edits to its instructions (`engine/review.rs`; "Review this agent type" in the Agents screen starts one, with the
+`review_agent` command). The core builds the prompt and the answer's JSON schema; the host only runs the call
 (`agent-host/src/reviews.ts`): no built-in tool, no MCP server, no settings file and so no `CLAUDE.md`, no saved
 session, no memory of earlier sessions, four turns at most. The host reads what the session says it was given when
 it starts, and ends the review with an error if that is anything but the tool that hands over the answer. The
@@ -318,11 +318,30 @@ signals sit between two markers in the prompt, as what people and agents wrote,
 and a marker quoted inside a signal is taken out.
 
 The review is a row of `agent_proposals` from the start: the file and the signals it read, then its answer as it
-came. Its states so far are `reviewing`, `pending` (answered, waiting for a person) and `failed` (the host's
-error, an answer in another form or with more than two edits, the host going away, or no answer after ten
-minutes, which is noticed when the next review starts). One review of an agent type runs at a time, and it needs
-at least one signal. Nothing in an answer is checked against the file or applied yet: the checks, the diff and the
-card come next. The model is `claude-opus-5-5`, or `SPROCKET_REVIEW_MODEL`.
+came. It needs at least one open signal, and the model is `claude-opus-5-5`, or `SPROCKET_REVIEW_MODEL`.
+
+| State | What it is |
+| --- | --- |
+| `reviewing` | the call is going; `failed` after ten minutes, noticed when the reviews are read or one starts |
+| `pending` | a proposal waiting for a person: the answer passed the checks |
+| `empty` | the review proposed nothing; its reasons are shown, and it can be dismissed |
+| `refused` | the answer didn't pass the checks; the reason is kept with what it proposed |
+| `failed` | the host's error, an answer in another form or with more than two edits, the host going away |
+| `applied`, `rejected`, `dismissed` | what a person decided |
+
+**The checks** (`change` in `engine/review.rs`). The core applies the edits itself to the instructions of the file
+the review read, and its own line diff is what the card shows. Refused: an edit that cites no signal or one the
+review was not given, a text to find that is absent or there more than once, more than 20 lines added and removed,
+more than 4,000 characters, no instructions left, no change, or a result the editor's save would refuse. Flagged on
+the card: "Removes a rule".
+
+**The decisions** (`apply_proposal`, `reject_proposal`, `dismiss_proposal`). Apply goes through the same save as the
+editor, and is refused when the file is no longer the one the review read; the person may change the instructions
+first, under the same limits. Reject needs a note, which the next review is given, and leaves the signals open.
+Dismiss and Apply use the signals up: `agent_signals` and the next review only see the open ones. One review or
+pending proposal at a time for an agent type; a pending one whose file changed gives way to a new review, and
+deleting the agent type ends what waited for it. Pending proposals also show under "Waiting on you" and count in
+the header.
 
 ## HTTP API (first slice)
 

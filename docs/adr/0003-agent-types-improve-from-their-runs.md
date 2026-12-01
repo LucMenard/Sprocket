@@ -27,8 +27,8 @@ its only sign that a change helped was a count of runs per version; both are add
 
 What is particular to Sprocket:
 
-- Agent types are shared between workflows and between repositories. A lesson learned in one repository can be wrong
-  in another.
+- Agent types are local: they live in the data folder of one installation and belong to the person who runs them.
+  The same file still serves every workflow and every repository that person works on.
 - The app reads the files in its data folder. The editor owns them, checks a save with the same rules as loading and
   replaces the file in one step. The files have no history.
 - Agents work unattended, with tools and MCP servers. A change to `tools`, `mcp`, `ask` or `model` changes what an
@@ -79,40 +79,47 @@ The answer has:
 - `edits`: at most two, each an exact find and replace in `instructions` (or text to append), with the ids of the
   signals it rests on;
 - `description`: a new description, when the instructions changed what the agent type is for;
-- `elsewhere`: lessons that belong somewhere else (one repository's `CLAUDE.md`, a workflow step, another agent
-  type), each with the reason.
+- `elsewhere`: lessons that belong somewhere else (a workflow step, another agent type, the agent type's tools or
+  model), each with the reason.
 
 The schema has no field for `model`, `ask`, `tools`, `mcp`, `board` or `colleagues`. A proposal cannot widen what an
 agent may do. When the signals support no edit, the answer says so and the review ends with "Nothing to propose".
 
 ### 3. What the core checks
 
-The core applies the edits to the file's text and computes the line diff. The model's own account of the change is
-shown as the rationale only. The proposal is refused, with the reason on the card, when:
+The core applies the edits to the instructions of the file the review read and computes the line diff. The model's
+own account of the change is shown as the rationale only. The answer is refused, with the reason shown on the agent
+type, when:
 
 - an edit's text to find is absent from the instructions or present more than once;
 - an edit cites no signal, or a signal that was not in the evidence;
-- every signal an edit cites comes from one repository folder (it belongs in `elsewhere`);
-- the result has more than 20 changed lines, or instructions longer than 4,000 characters;
+- the result adds and removes more than 20 lines in all, is longer than 4,000 characters, or leaves no instructions;
+- it changes nothing;
 - the result fails the checks of a normal save.
 
-One flag is shown on the card without refusing: "Removes a rule", when a removed line contained "never", "only" or
-"don't".
+One flag is shown on the card without refusing: "Removes a rule", when the change takes out more lines with
+"never", "only", "don't", "do not" or "must" than it puts in.
+
+An edit whose signals all come from one repository is a proposal like any other. This was first a refusal, then a
+flag; both went when the agent types were settled as local (see below).
 
 ### 4. The proposal
 
-A table `agent_proposals`: the agent type, the state (`reviewing`, `pending`, `applied`, `rejected`, `dismissed`,
-`failed`, `refused`), the file's text before and after, the edits, the rationale, the signals, the note, who decided
-and when. One review at a time for an agent type. A review with no answer after 10 minutes is `failed`.
+A table `agent_proposals`: the agent type, the state (`reviewing`, `pending`, `empty`, `applied`, `rejected`,
+`dismissed`, `failed`, `refused`), the file's text before and the instructions after, the edits, the rationale, the
+signals, the note, who decided and when. `empty` is a review that proposed nothing: its reasons are shown, and it
+can be dismissed. One review or pending proposal at a time for an agent type; a pending proposal whose agent type
+changed under it gives way to a new review. A review with no answer after 10 minutes is `failed`.
 
 A pending proposal shows under "Waiting on you" on the Overview and on its agent type in the Agents screen: the
 rationale, the diff, the signals with a link to each run, and the `elsewhere` items. The actions:
 
 - **Apply**: saves through the editor's save path. It is refused when the file changed since the review read it
   ("Review it again"). Jobs already running keep the instructions they started with.
-- **Edit, then apply**: the person changes the text; the same checks run again.
+- **Edit, then apply**: the person changes the text; the limits on size and on lines changed apply to it too.
 - **Reject with a note**: the next review reads the note, and the signals stay open.
-- **Dismiss**: closes it with no note and uses up its signals, so the same proposal doesn't come back.
+- **Dismiss**: closes it with no note and uses up its signals, so the same proposal doesn't come back. Applying
+  uses them up too.
 
 Each applied proposal keeps the text from before. **Restore** on the agent type writes it back through the same save
 path, and asks first when the file changed since.
@@ -139,7 +146,9 @@ draws no conclusion from them.
    list them; no screen calls them yet. Not in the prompt yet: the notes of rejected proposals. A late review is
    noticed when the next one starts. Only a review still going stops a new one; what a pending proposal does to
    the next review comes with the proposals.
-3. **Proposals**: the table, the checks, the card, apply, edit, reject and dismiss.
+3. **Proposals** (built 2026-12-01): the checks, the card, apply, edit, reject and dismiss, and "Review this agent
+   type" in the Agents screen. A rejection's note now goes to the next review, and a late review is given up when the
+   reviews are read, with no need to start another.
 4. **Restore, and the counts before and after.**
 5. Later: reviews of workflows (workflow files need versions first), and a proposal made with no model call when two
    runs were corrected the same way.
@@ -152,8 +161,9 @@ Settled on 2026-11-30.
   to the shared ones.
 - **Trigger:** on demand, with the badge. A review that starts by itself at a threshold, as ClaudeQuest did on a
   level-up, may come later.
-- **Repository lessons:** listed under `elsewhere` for the person to copy. A second kind of proposal, which edits the
-  repository's `CLAUDE.md` in the ticket's worktree, may come later.
+- **Repository lessons** (changed on 2026-12-01): the agent types are local, so what their runs teach goes into
+  their instructions, lessons from one repository included; the review is told to name the repository in such an
+  edit. Agent types meant as a team's asset would be shared from a repository of their own, which this is not.
 - **Where the card shows:** Sprocket only. Tracket can list proposals later through the HTTP API.
 - **Limits:** two edits, 20 changed lines, 4,000 characters, 20 runs, 40 signals.
 

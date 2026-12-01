@@ -13,6 +13,15 @@ export const useMcpServers = () => useQuery({ queryKey: ['runs', 'mcp'], queryFn
 /** What went wrong for each shared agent type in its latest runs; reloaded with the runs (see useRunsLive). */
 export const useAgentSignals = () => useQuery({ queryKey: ['runs', 'signals'], queryFn: api.agentSignals })
 
+/** Reviews of agent types and what came of them, newest first; reloaded with the runs, so an answer shows when it comes. */
+export const useProposals = () =>
+  useQuery({
+    queryKey: ['runs', 'proposals'],
+    queryFn: () => api.proposals(),
+    // While a review is going, look again now and then: one that never answers is given up after ten minutes
+    refetchInterval: (query) => (query.state.data?.some((p) => p.state === 'reviewing') ? 30_000 : false),
+  })
+
 /** Calls to the local API come from outside the app, so they are polled. */
 export const useApiCalls = () => useQuery({ queryKey: ['api-calls'], queryFn: api.apiCalls, refetchInterval: 5000 })
 

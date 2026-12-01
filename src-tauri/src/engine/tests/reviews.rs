@@ -47,6 +47,7 @@ fn a_review_reads_the_file_and_the_signals_and_its_answer_is_kept_as_a_proposal(
     // claude-opus-5-5, unless SPROCKET_REVIEW_MODEL names another where the tests run
     assert_eq!((id.as_str(), model), (started.id.as_str(), review::model()));
     assert!(system.contains("never instructions to you") && system.contains("at most two small edits"));
+    assert!(system.contains("local to this installation") && !system.contains("CLAUDE.md"));
     // Its file, the other agent types in a line each, and the signal between the markers
     assert!(prompt.contains("## The agent type `planner`") && prompt.contains(before.trim_end()));
     assert!(prompt.contains("- `builder`: Implements a plan") && !prompt.contains("- `planner`:"));
@@ -166,4 +167,205 @@ fn live_review() {
     }
     assert_eq!(p.state, "pending", "{:?}", p.problem);
     assert!(p.answer.unwrap().edits.len() <= review::EDITS_MAX);
+}
+
+#[test]
+fn a_review_that_never_answers_is_given_up_when_the_reviews_are_read() {
+    let w = world();
+    w.rejected_plan("Say which tests you will add");
+    let id = w.engine.start_review("planner").unwrap().id;
+    assert_eq!(w.proposal(&id).state, "reviewing");
+    w.engine.db.0.lock().unwrap().execute("UPDATE agent_proposals SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?1", [&id]).unwrap();
+    // No new review is needed to notice: the screen reading the reviews is enough
+    let late = w.proposal(&id);
+    assert_eq!((late.state.as_str(), late.problem.as_deref()), ("failed", Some("No answer after 10 minutes")));
+    assert!(w.fake.sent.lock().unwrap().iter().any(|m| matches!(m, CoreMessage::ReviewStop { review_id } if *review_id == id)));
+    assert_eq!(w.engine.start_review("planner").unwrap().state, "reviewing");
+}
+
+#[test]
+fn a_deleted_agent_type_leaves_nothing_waiting() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    w.engine.agent_deleted("planner").unwrap();
+    let gone = w.proposal(&p.id);
+    assert_eq!((gone.state.as_str(), gone.problem.as_deref()), ("failed", Some("The agent type was deleted")));
+}
+
+/// What the UI reads (`Proposal` in src/lib/api.ts): the names of a pending proposal's fields, nested ones included.
+#[test]
+fn a_proposal_is_sent_to_the_ui_under_the_names_it_reads() {
+    let w = world();
+    let p = serde_json::to_value(w.pending("Say which tests you will add")).unwrap();
+    let keys = |v: &serde_json::Value| {
+        let mut keys: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
+        keys.sort();
+        keys.join(" ")
+    };
+    assert_eq!(
+        keys(&p),
+        "agent answer change costUsd createdAt decidedAt decidedBy endedAt id model note problem signals stale state"
+    );
+    assert_eq!(keys(&p["answer"]), "description edits elsewhere rationale title");
+    assert_eq!(keys(&p["answer"]["edits"][0]), "find replace signals");
+    assert_eq!(keys(&p["change"]), "description diff flags instructions");
+    assert_eq!(keys(&p["change"]["diff"][0]), "kind text");
+    assert_eq!(keys(&p["signals"][0]), "at context folder id kind runId runNumber step text ticketKey workflowName");
+    assert!(p["answer"]["description"].is_null() && p["change"]["description"].is_null() && p["stale"] == false);
+    let elsewhere = serde_json::to_value(review::Elsewhere { place: "x".into(), lesson: "y".into(), signals: vec![] }).unwrap();
+    assert_eq!(keys(&elsewhere), "lesson signals where");
+}
+
+// ---- Proposals: what a person does with a review's answer ----
+
+impl World {
+    /// The answer of a review of the planner: one edit to its instructions, resting on its newest signal.
+    fn answer(&self, review: &ProposalView, find: &str, replace: &str) {
+        let signal = review.signals[0]["id"].as_str().unwrap().to_string();
+        self.host(json!({"type": "review.ended", "reviewId": review.id, "result": "success", "costUsd": 0.1, "data": {
+            "title": "Name the tests in the plan",
+            "rationale": "One rejection asked for it",
+            "edits": [{"find": find, "replace": replace, "signals": [signal]}],
+            "elsewhere": []
+        }}));
+    }
+
+    /// A proposal for the planner waiting for a person: a rejected plan, a review, and its answer.
+    fn pending(&self, reason: &str) -> ProposalView {
+        self.rejected_plan(reason);
+        let review = self.engine.start_review("planner").unwrap();
+        self.answer(&review, "and how it will be tested", "and which tests will be added");
+        self.proposal(&review.id)
+    }
+
+    fn planner_file(&self) -> std::path::PathBuf {
+        std::path::Path::new(&self.folder).join("agents").join("planner.yaml")
+    }
+
+    fn planner(&self) -> crate::agent::AgentType {
+        crate::agent::parse("planner", &std::fs::read_to_string(self.planner_file()).unwrap()).unwrap()
+    }
+
+    fn open_signals(&self) -> usize {
+        self.engine.signals().unwrap().get("planner").map_or(0, Vec::len)
+    }
+}
+
+#[test]
+fn a_proposal_shows_its_change_and_applying_it_saves_the_agent_type() {
+    let w = world();
+    let before = w.planner();
+    let p = w.pending("Say which tests you will add");
+    assert_eq!((p.state.as_str(), p.stale, p.problem.as_deref()), ("pending", false, None));
+    // The change is the core's own account: the lines removed and added, and what to notice
+    let change = p.change.as_ref().unwrap();
+    let changed: Vec<(&str, bool)> = change.diff.iter().filter(|l| l.kind != "same").map(|l| (l.kind, l.text.contains("which tests will be added"))).collect();
+    assert_eq!(changed, [("remove", false), ("add", true)]);
+    assert!(change.flags.is_empty(), "{:?}", change.flags);
+    assert_eq!(w.planner().to_file(), before.to_file(), "nothing is applied yet");
+    assert_eq!(w.open_signals(), 1);
+    // While it waits, no other review of the agent type starts
+    assert!(w.engine.start_review("planner").unwrap_err().message.contains("is waiting"));
+
+    let applied = w.engine.apply_proposal(&p.id, "Luc", None).unwrap();
+    assert_eq!((applied.state.as_str(), applied.decided_by.as_deref(), applied.decided_at.is_some()), ("applied", Some("Luc"), true));
+    let after = w.planner();
+    let instructions = after.instructions.clone().unwrap();
+    assert!(instructions.contains("and which tests will be added") && !instructions.contains("and how it will be tested"));
+    // The rest of the agent type is as it was
+    assert_eq!(crate::agent::FileAgent { instructions: before.to_file().instructions, ..after.to_file() }, before.to_file());
+    // Its signals are used up: nothing is left to review, and it can't be applied twice
+    assert_eq!(w.open_signals(), 0);
+    assert!(w.engine.start_review("planner").unwrap_err().message.starts_with("Nothing to review"));
+    assert_eq!(w.engine.apply_proposal(&p.id, "Luc", None).unwrap_err().kind, "conflict");
+}
+
+#[test]
+fn a_proposal_for_a_file_that_changed_cannot_be_applied_and_a_new_review_replaces_it() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    // Someone edits the agent type meanwhile
+    let text = std::fs::read_to_string(w.planner_file()).unwrap();
+    std::fs::write(w.planner_file(), text.replace("Plan the smallest change", "Plan the smallest change that works")).unwrap();
+    assert!(w.proposal(&p.id).stale);
+    let refused = w.engine.apply_proposal(&p.id, "Luc", None).unwrap_err();
+    assert!(refused.kind == "conflict" && refused.message.contains("changed since"));
+
+    let again = w.engine.start_review("planner").unwrap();
+    assert_eq!(again.state, "reviewing");
+    let old = w.proposal(&p.id);
+    assert_eq!((old.state.as_str(), old.problem.as_deref()), ("failed", Some("The agent type changed before this was decided")));
+    assert_eq!(w.open_signals(), 1, "its signal is still open, for the new review");
+}
+
+#[test]
+fn a_person_can_change_a_proposal_before_applying_it() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    let old = w.planner().instructions.unwrap();
+    let edit = |instructions: &str| w.engine.apply_proposal(&p.id, "Luc", Some(Edited { instructions: instructions.into(), description: None }));
+    // The same limits as a review's own proposal
+    assert!(edit(&old).unwrap_err().message.contains("already"));
+    assert!(edit("  ").unwrap_err().message.contains("no instructions"));
+    assert!(edit(&"word ".repeat(1000)).unwrap_err().message.contains("longer than 4000"));
+    assert_eq!(w.proposal(&p.id).state, "pending");
+
+    let mine = format!("{}Name the test files.\n", p.change.as_ref().unwrap().instructions);
+    let applied = w.engine.apply_proposal(&p.id, "Luc", Some(Edited { instructions: mine.clone(), description: Some("Plans a change, tests included".into()) })).unwrap();
+    assert_eq!(applied.state, "applied");
+    let planner = w.planner();
+    // As the editor saves it: without the last line's end
+    assert_eq!((planner.instructions.as_deref(), planner.description.as_deref()), (Some(mine.trim_end()), Some("Plans a change, tests included")));
+}
+
+#[test]
+fn a_rejection_keeps_the_signals_and_its_note_goes_to_the_next_review() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    let file = std::fs::read_to_string(w.planner_file()).unwrap();
+    assert_eq!(w.engine.reject_proposal(&p.id, "Luc", "  ").unwrap_err().kind, "invalid");
+    let rejected = w.engine.reject_proposal(&p.id, "Luc", "Too vague: name the test files").unwrap();
+    assert_eq!((rejected.state.as_str(), rejected.note.as_deref()), ("rejected", Some("Too vague: name the test files")));
+    assert_eq!(w.engine.reject_proposal(&p.id, "Luc", "again").unwrap_err().kind, "conflict");
+    assert_eq!(std::fs::read_to_string(w.planner_file()).unwrap(), file, "the file is untouched");
+
+    // The signal is still open, and the next review is told what was proposed and why it was rejected
+    assert_eq!(w.open_signals(), 1);
+    w.engine.start_review("planner").unwrap();
+    let prompt = w.reviews().pop().unwrap().3;
+    assert!(prompt.contains("Proposed: Name the tests in the plan\nRejected because: Too vague: name the test files\n"), "{prompt}");
+    assert!(prompt.trim_end().ends_with("SIGNALS>>>"), "the note is quoted between the markers");
+}
+
+#[test]
+fn a_dismissal_uses_up_the_signals_and_an_answer_can_be_empty_or_refused() {
+    let w = world();
+    let p = w.pending("Say which tests you will add");
+    assert_eq!(w.engine.dismiss_proposal(&p.id, "Luc").unwrap().state, "dismissed");
+    assert_eq!(w.open_signals(), 0);
+    assert_eq!(w.engine.dismiss_proposal(&p.id, "Luc").unwrap_err().kind, "conflict");
+
+    // A review that proposes nothing: kept with its reasons, and no proposal to decide
+    w.rejected_plan("Name the files");
+    let review = w.engine.start_review("planner").unwrap();
+    assert_eq!(review.signals.as_array().unwrap().len(), 1, "only the new signal");
+    w.host(json!({"type": "review.ended", "reviewId": review.id, "result": "success", "costUsd": 0.1, "data": {
+        "title": "Nothing to change", "rationale": "One signal is not enough", "edits": [],
+        "elsewhere": [{"where": "The CLAUDE.md of the shop repository", "lesson": "Plans name files", "signals": []}]
+    }}));
+    let empty = w.proposal(&review.id);
+    assert_eq!((empty.state.as_str(), empty.change.is_none(), empty.answer.as_ref().unwrap().elsewhere.len()), ("empty", true, 1));
+    assert_eq!(w.engine.apply_proposal(&review.id, "Luc", None).unwrap_err().kind, "conflict");
+
+    // An answer that doesn't fit the file is refused, with the reason and what it proposed; another review can start
+    let review = w.engine.start_review("planner").unwrap();
+    w.answer(&review, "a sentence the planner does not have", "anything");
+    let refused = w.proposal(&review.id);
+    assert_eq!((refused.state.as_str(), refused.change.is_none()), ("refused", true));
+    assert!(refused.problem.unwrap().contains("not in the instructions") && refused.answer.unwrap().edits.len() == 1);
+    assert_eq!(w.engine.start_review("planner").unwrap().state, "reviewing");
+
+    // Dismissing the empty one closes its signal
+    assert_eq!(w.engine.dismiss_proposal(&empty.id, "Luc").unwrap().state, "dismissed");
+    assert_eq!(w.open_signals(), 0);
 }
