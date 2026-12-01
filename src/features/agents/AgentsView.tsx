@@ -10,6 +10,7 @@ import { useNav } from '@/lib/nav'
 import { useAgentSignals, useMcpServers, useProposals } from '@/lib/queries'
 import { agentOf, allSteps } from '@/lib/steps'
 import { AgentEditor } from './AgentEditor'
+import { AppliedChanges } from './AppliedChanges'
 import { ProposalCard } from './ProposalCard'
 import { ReviewStatus } from './ReviewStatus'
 import { SignalCount, SignalList } from './SignalList'
@@ -233,6 +234,7 @@ ${current.instructions ?? ''}`}
                 <>
                   <SignalList signals={signals[current.id] ?? []} onOpenRun={openRun} />
                   <ReviewStatus agent={current.id} signals={(signals[current.id] ?? []).length} latest={reviews[0]} />
+                  <AppliedChanges agent={current.id} />
                 </>
               )}
             </aside>

@@ -121,8 +121,11 @@ rationale, the diff, the signals with a link to each run, and the `elsewhere` it
 - **Dismiss**: closes it with no note and uses up its signals, so the same proposal doesn't come back. Applying
   uses them up too.
 
-Each applied proposal keeps the text from before. **Restore** on the agent type writes it back through the same save
-path, and asks first when the file changed since.
+Each applied proposal keeps the text from before. **Restore** on the agent type writes its instructions and
+description back through the same save path, and asks first when the file changed since. The model, tools, MCP
+servers and ask policy stay as they are when it is restored: a restore never gives back a right someone took away
+after the proposal. Only the latest proposal still applied can be restored, then the one before it. A restored
+proposal keeps its signals used up.
 
 ### 5. When a review starts
 
@@ -133,7 +136,8 @@ three or more open signals shows their count as a badge. No model call starts by
 
 The agent type shows, for each applied proposal, the same counts before and after it over the same number of runs:
 runs, gates rejected, reviews with blocking findings, failed jobs. These are counts for the person to read; the app
-draws no conclusion from them.
+draws no conclusion from them. "After" is the runs that had the applied instructions, until a restore, 20 at most;
+"before" is as many runs just before it that had the instructions it replaced.
 
 ### Build order
 
@@ -149,7 +153,8 @@ draws no conclusion from them.
 3. **Proposals** (built 2026-12-01): the checks, the card, apply, edit, reject and dismiss, and "Review this agent
    type" in the Agents screen. A rejection's note now goes to the next review, and a late review is given up when the
    reviews are read, with no need to start another.
-4. **Restore, and the counts before and after.**
+4. **Restore, and the counts before and after** (built 2026-12-01). Migration 15 keeps the file as applying left
+   it, and who restored a proposal and when. No change to the host protocol.
 5. Later: reviews of workflows (workflow files need versions first), and a proposal made with no model call when two
    runs were corrected the same way.
 
@@ -166,6 +171,9 @@ Settled on 2026-11-30.
   edit. Agent types meant as a team's asset would be shared from a repository of their own, which this is not.
 - **Where the card shows:** Sprocket only. Tracket can list proposals later through the HTTP API.
 - **Limits:** two edits, 20 changed lines, 4,000 characters, 20 runs, 40 signals.
+- **Restore** (settled on 2026-12-01): it puts back the instructions and the description only, and leaves the model,
+  tools, MCP servers and ask policy as they are; only the latest proposal still applied can be restored, then the
+  one before it; a restored proposal keeps its signals used up.
 
 ## Consequences
 

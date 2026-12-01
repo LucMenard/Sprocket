@@ -343,6 +343,18 @@ pending proposal at a time for an agent type; a pending one whose file changed g
 deleting the agent type ends what waited for it. Pending proposals also show under "Waiting on you" and count in
 the header.
 
+**Restore, and the counts** (`restore_proposal`, `agent_changes`). Applying keeps the file as it was left
+(`agent_proposals.applied`). Restore puts back the instructions and the description from before the latest proposal
+still applied, through the editor's save; the model, tools, MCP servers and ask policy stay as they are now, so a
+restore never gives back a right taken away since. When the file differs from what applying left, the command fails
+with `changed` and the UI asks before calling it again with `force`. The proposal keeps the state `applied`, with
+`restored_by` and `restored_at`, and its signals stay used up. Then the one applied before it can be restored.
+
+Each applied proposal shows the runs after it (until it was restored, 20 at most) and as many runs just before it:
+runs, gates rejected, reviews with blocking findings, failed jobs, counted by the rules of the signals
+(`signals::before_after`). A run counts only when its workflow had the agent type with the instructions in question,
+so a hand edit in between belongs to neither side. The app shows the numbers and draws no conclusion.
+
 ## HTTP API (first slice)
 
 | Method and path | What it does | Used by Tracket for |

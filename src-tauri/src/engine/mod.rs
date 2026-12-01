@@ -35,7 +35,7 @@ use steps::{load_run, Ended, Out};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
-pub use review::{Edited, ProposalView};
+pub use review::{AppliedChange, Edited, ProposalView};
 pub use signals::Signal;
 pub use questions::{NewQuestion, QuestionView};
 pub use views::{ActivityView, McpServers, RunView, TicketRef};
@@ -518,6 +518,19 @@ impl Engine {
     pub fn dismiss_proposal(&self, id: &str, by: &str) -> Result<ProposalView> {
         let agents_dir = crate::agent::dir_next_to(&self.workflows_dir);
         self.change(|conn, _| review::dismiss(conn, &agents_dir, id, by))
+    }
+
+    /// Puts back the instructions and description an agent type had before its latest applied proposal. Asks
+    /// first (`changed`) when the file was edited since, unless `force`.
+    pub fn restore_proposal(&self, id: &str, by: &str, force: bool) -> Result<()> {
+        let dirs = crate::catalog::Dirs::new(&self.workflows_dir);
+        self.change(|conn, _| review::restore(conn, &dirs, id, by, force))
+    }
+
+    /// The proposals applied to an agent type, newest first, with the counts of its runs before and after each.
+    pub fn agent_changes(&self, agent: &str) -> Result<Vec<AppliedChange>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        review::changes(&conn, agent)
     }
 
     /// The agent session's messages, as the SDK sent them.

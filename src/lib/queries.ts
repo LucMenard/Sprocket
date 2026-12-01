@@ -22,6 +22,10 @@ export const useProposals = () =>
     refetchInterval: (query) => (query.state.data?.some((p) => p.state === 'reviewing') ? 30_000 : false),
   })
 
+/** The proposals applied to an agent type, with its runs before and after each; reloaded with the runs. */
+export const useAgentChanges = (agent: string) =>
+  useQuery({ queryKey: ['runs', 'agent-changes', agent], queryFn: () => api.agentChanges(agent) })
+
 /** Calls to the local API come from outside the app, so they are polled. */
 export const useApiCalls = () => useQuery({ queryKey: ['api-calls'], queryFn: api.apiCalls, refetchInterval: 5000 })
 
