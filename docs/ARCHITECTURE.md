@@ -458,6 +458,17 @@ Difflet, a second companion app, reviews GitHub pull requests with Sprocket's ag
   started, no board, limits. A fork that reports the job's own session id is stopped. Not yet checked against a real
   session: whether a resumed turn's cost is its own or the session's total (the engine adds them up). Protocol 9 (8 is "Talk with a step's agent").
 
+**Git hooks.** Git runs hooks even for commands that only read: `git status` and a plain `git diff` rewrite a stale
+index, which fires `post-index-change`. Where the user's clone sets `core.hooksPath` to a folder of the repository
+(`.husky`, `.hooks`), git looks for it in the checkout, so the script is the pull request author's. A session with
+`userSettingsOnly` (a job on a pull request, any question) therefore gets `GIT_CONFIG_COUNT` and its
+`GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n` pairs in its environment (`agent-host/src/git-env.ts`): `core.hooksPath` is
+an empty folder the host makes and checks before each session (not empty: the job fails), `core.fsmonitor` is `false`.
+No git hook at all runs there, the user's own included. The SDK's `env` option replaces the environment, so the rest
+of `process.env` goes along; a ticket's worktree gets no `env` and keeps the project's hooks. Seen to hold for the
+Bash tool's git in a real session (Claude Code 2.1.333). A command with its own `-c core.hooksPath=…` still wins, and
+is asked about like any command outside `allowBash`.
+
 ## Open decisions
 
 - **Which Claude Code.** For now Sprocket uses the installed one (`%USERPROFILE%\.local\bin\claude.exe`, the

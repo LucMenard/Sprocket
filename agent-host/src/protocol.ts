@@ -26,7 +26,10 @@ export interface AgentSpec {
   team: { lead: boolean; members: string[] } | null
   /** Shell commands it runs without asking, whatever its policy (`git diff *`); see bash.ts */
   allowBash: string[]
-  /** Load only the user's Claude Code settings, not the folder's: a pull request's checkout is someone else's code */
+  /**
+   * Load only the user's Claude Code settings, not the folder's, and run none of the repository's git hooks
+   * (git-env.ts): a pull request's checkout is someone else's code
+   */
   userSettingsOnly: boolean
   /** Its step reports each problem it finds with report_finding */
   findings: boolean
