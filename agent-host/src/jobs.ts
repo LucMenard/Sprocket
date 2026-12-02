@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { query, type CanUseTool, type HookCallback, type Options, type PermissionResult, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { allowedBashCall } from './bash.ts'
+import { noHooksFolder, withoutGitHooks } from './git-env.ts'
 import { outsideFolder } from './paths.ts'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
@@ -231,6 +232,9 @@ export class Jobs {
       mcpServersDelivery: 'initialize',
       // A pull request's checkout is someone else's code: its .claude/ settings, hooks and CLAUDE.md stay out
       settingSources: agent.userSettingsOnly ? this.config.settingSources.filter((s) => s === 'user') : this.config.settingSources,
+      // Nor do its git hooks run: git fires them even for `git status` and `git diff` (git-env.ts). A ticket's
+      // worktree keeps the project's hooks, and the host's environment as it is
+      ...(agent.userSettingsOnly ? { env: withoutGitHooks(process.env, noHooksFolder()) } : {}),
       permissionMode: 'default',
       model: agent.model,
       canUseTool,
