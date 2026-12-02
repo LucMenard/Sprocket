@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { api, type AppError, type Run } from '@/lib/api'
+import { api, prHostName, prNumber, type AppError, type Run } from '@/lib/api'
 import { stepState } from '@/lib/steps'
 import { duration, folderName, usd, when } from '@/lib/format'
 import { StateBadge } from './StateBadge'
@@ -41,7 +41,7 @@ export function RunHeader({ run }: { run: Run }) {
         )}
         {run.pullRequest && (
           <button type="button" className="ct-btn" onClick={() => void openUrl(run.pullRequest!.url)}>
-            Open on GitHub
+            Open on {prHostName(run.pullRequest)}
           </button>
         )}
         <button type="button" className="ct-btn" disabled={again.isPending || active} onClick={() => again.mutate()}>
@@ -90,7 +90,8 @@ export function RunFacts({ run }: { run: Run }) {
             className="inline-flex min-h-8 items-center font-semibold text-ct-text underline underline-offset-2 ct-mono hover:underline"
             onClick={() => void openUrl(run.pullRequest!.url)}
           >
-            {run.pullRequest.repo}#{run.pullRequest.number}
+            {run.pullRequest.repo}
+            {prNumber(run.pullRequest)}
           </button>
           <span className="truncate">{run.pullRequest.title}</span>
         </span>

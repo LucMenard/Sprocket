@@ -131,12 +131,15 @@ Windows only for now.
   | `POST /v1/jobs/{id}/retry` | A failed or interrupted step again (resumes the session if there is one) |
 
 - **Pull requests.** A workflow with `offerForPullRequests: true` (Offer it on pull requests, on its Start node) can
-  run on a GitHub pull request instead of a ticket: Difflet starts it on a checkout of the pull request's head,
+  run on a pull request instead of a ticket, on github.com, a GitHub Enterprise host or a GitLab (a merge request
+  there): Difflet starts it on a checkout of the pull request's head,
   with the base branch fetched as `origin/<baseRef>`. Its steps read `{{ pr.repo }}`, `{{ pr.number }}`,
   `{{ pr.title }}`, `{{ pr.url }}`, `{{ pr.headSha }}` and `{{ pr.baseRef }}`. That checkout is someone else's code,
   so its agents load only your user settings: its `.claude/` settings, hooks and `CLAUDE.md` don't load. Your own
   allow rules don't skip the ask either: anything but reading goes to the agent type's policy, and an agent type set
-  to *Never* asks like *Before writes*. `url` must be the pull request's github.com link. Tracket doesn't list these
+  to *Never* asks like *Before writes*. `url` must be the pull request's link on its host. A pull request elsewhere than github.com
+  also gives its `host` (with its port, if any) and its `kind` (`github` or `gitlab`), and its runs are found with
+  `?pr=<host>/<path>%23<number>`. Tracket doesn't list these
   runs.
 - **Findings.** An agent step with `findings: true` (Reports findings, in the step's inspector) is a review: its
   agent gets a `report_finding` tool and reports each problem as it finds it, with a severity (high, medium, low), a
