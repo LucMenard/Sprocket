@@ -219,6 +219,8 @@ pub fn run() {
             commands::apply_proposal,
             commands::reject_proposal,
             commands::dismiss_proposal,
+            commands::restore_proposal,
+            commands::agent_changes,
             commands::save_workflow,
             commands::create_workflow,
             commands::delete_workflow,

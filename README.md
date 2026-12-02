@@ -99,7 +99,10 @@ Windows only for now.
     two edits to its instructions. The proposal shows above the editor and under "Waiting on you": why, the change
     line by line as the app worked it out, the signals it rests on, and what belongs elsewhere. You apply it,
     change it first, reject it with a note the next review reads, or dismiss it. Nothing is applied otherwise, and a
-    proposal can't touch the model, the tools, the MCP servers or when the agent asks.
+    proposal can't touch the model, the tools, the MCP servers or when the agent asks. "Applied proposals" lists
+    what was applied, with the same counts over the same number of runs before and after each: gates rejected,
+    reviews with blocking findings, failed jobs. Restore puts back the instructions and description from before the
+    latest one, and asks first if the agent type was edited since.
   - Integrations: the Tracket connection (address, token, recent calls) and the MCP servers the agents see. Rules,
     status mapping and write-back to Jira are marked as coming later.
 - **Window.** Borderless, with a tray icon. Closing the window keeps runs going in the tray. A second launch brings
@@ -111,7 +114,7 @@ Windows only for now.
   | --- | --- |
   | `GET /v1/health` | Version and the agent host's state |
   | `GET /v1/workflows?offered=true` | Workflows offered in Tracket (and those that run requests), with `forRequests` |
-  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (PR Reviewer) |
+  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (Difflet) |
   | `GET /v1/tickets` | Each ticket's latest run in a few words: state, the oldest pending approval (id, kind, summary), the failed step, how many jobs work |
   | `GET /v1/runs?ticket=SIS-244` | Runs (of a ticket), newest first, with jobs, pending approvals and the board's notes |
   | `GET /v1/runs?pr=owner%2Fname%23412` | A pull request's runs, newest first, the same way |
@@ -148,7 +151,7 @@ Windows only for now.
   never applied by itself. The *Review a pull request* example runs the code and security reviewers side by side on a
   pull request, then a small `summarizer` sums the review up; copy it and `agents/summarizer.yaml` into an existing
   folder to get them.
-- **Questions.** A quick question to an agent type about some code, outside any run (PR Reviewer's Explain): one
+- **Questions.** A quick question to an agent type about some code, outside any run (Difflet's Explain): one
   session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
   board, and only your user settings (never the folder's settings, hooks or `CLAUDE.md`). Each turn stops at 30 agent
   turns, $2 or 10 minutes; four questions are answered at once. Follow-ups continue the same session. A question about

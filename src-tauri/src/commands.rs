@@ -200,6 +200,19 @@ pub async fn dismiss_proposal(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<cr
     ctx.engine.dismiss_proposal(&id, &me())
 }
 
+/// Puts back the instructions and description an agent type had before its latest applied proposal. Fails with
+/// `changed` when the file was edited since, unless `force`: the UI asks first.
+#[tauri::command]
+pub async fn restore_proposal(ctx: State<'_, Arc<Ctx>>, id: String, force: bool) -> Result<()> {
+    ctx.engine.restore_proposal(&id, &me(), force)
+}
+
+/// The proposals applied to an agent type, newest first, with the counts of its runs before and after each.
+#[tauri::command]
+pub async fn agent_changes(ctx: State<'_, Arc<Ctx>>, agent: String) -> Result<Vec<crate::engine::AppliedChange>> {
+    ctx.engine.agent_changes(&agent)
+}
+
 #[tauri::command]
 pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: WorkflowDraft) -> Result<workflow::Workflow> {
     catalog::save_workflow(&dirs(&ctx), &id, draft)

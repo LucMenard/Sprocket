@@ -343,6 +343,18 @@ pending proposal at a time for an agent type; a pending one whose file changed g
 deleting the agent type ends what waited for it. Pending proposals also show under "Waiting on you" and count in
 the header.
 
+**Restore, and the counts** (`restore_proposal`, `agent_changes`). Applying keeps the file as it was left
+(`agent_proposals.applied`). Restore puts back the instructions and the description from before the latest proposal
+still applied, through the editor's save; the model, tools, MCP servers and ask policy stay as they are now, so a
+restore never gives back a right taken away since. When the file differs from what applying left, the command fails
+with `changed` and the UI asks before calling it again with `force`. The proposal keeps the state `applied`, with
+`restored_by` and `restored_at`, and its signals stay used up. Then the one applied before it can be restored.
+
+Each applied proposal shows the runs after it (until it was restored, 20 at most) and as many runs just before it:
+runs, gates rejected, reviews with blocking findings, failed jobs, counted by the rules of the signals
+(`signals::before_after`). A run counts only when its workflow had the agent type with the instructions in question,
+so a hand edit in between belongs to neither side. The app shows the numbers and draws no conclusion.
+
 ## HTTP API (first slice)
 
 | Method and path | What it does | Used by Tracket for |
@@ -351,7 +363,7 @@ the header.
 | `GET /v1/workflows?offered=true` | Name, description, id | The Agents button menu "Run with Sprocket" |
 | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy}` → run | Starting a run |
 | `GET /v1/runs?ticket=SIS-244` | Runs for a ticket, latest first, with stages, jobs, agent states and pending approvals | The Agents section on the ticket |
-| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | PR Reviewer (see below) |
+| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | Difflet (see below) |
 | `POST /v1/approvals/{id}` | `{decision: approve or reject, reason}` | Approve / Reject on the ticket |
 | `POST /v1/runs/{id}/cancel`, `POST /v1/jobs/{id}/retry` | Stop a run, retry a failed job | Run actions |
 
@@ -419,9 +431,9 @@ All of it is opt-in. Nothing shows until you fill in Settings › Sprocket.
 **Later PRs:** the sidebar's Agents tab with its dot, the "Hand to agents" drag band, notifications, and a default
 workflow per project.
 
-## PR Reviewer
+## Difflet
 
-PR Reviewer, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
+Difflet, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
 [`../pr-reviewer/docs/ARCHITECTURE.md`](../../pr-reviewer/docs/ARCHITECTURE.md). Sprocket's part comes in three steps:
 
 - **S1, done:** a run's subject is a ticket, a pull request (`pullRequest: {repo, number, title, url, headSha,
