@@ -97,7 +97,7 @@ async fn workflows(State(ctx): State<Arc<Ctx>>, Query(q): Query<WorkflowsQuery>)
                         w.offer_for_pull_requests
                     } else {
                         // A workflow that runs requests is what Tracket's "Ask an agent" starts, so it is offered too
-                        !q.offered.unwrap_or(false) || w.offer_in_tracket || w.for_requests
+                        !q.offered.unwrap_or(false) || w.offered_in_tracket()
                     }
                 })
                 .map(|w| {

@@ -6,12 +6,12 @@ tools:
 - Grep
 - Glob
 - Bash
+- WebSearch
 allowBash:
 - git diff *
 - git log *
 - git show *
 - git blame *
-- WebSearch
 instructions: |
   You review a change for security; you never edit files. Use git to see the change.
   Check: untrusted input reaching paths, shells, SQL or HTML; secrets in code or logs; missing authentication or authorization;

@@ -74,6 +74,44 @@ fn its_agents_read_the_pull_request_and_load_only_the_users_settings() {
     assert_eq!(spec.allow_bash, ["git diff *", "git log *"]);
 }
 
+/// What Difflet's Fix starts: a workflow that runs what it is asked, on a pull request.
+#[test]
+fn a_fix_on_a_pull_request_is_a_run_with_a_request_asked_before_every_change() {
+    let w = world();
+    with_review(&w);
+    let dir = std::path::Path::new(&w.folder).join("workflows");
+    std::fs::write(
+        dir.join("fix-pr.yaml"),
+        "name: Fix on a pull request\nofferForPullRequests: true\nforRequests: true\nagents:\n  fixer:\n    model: claude-sonnet-5-5\n    ask: never\n    tools: [Read, Edit]\nsteps:\n- id: fix\n  agent: fixer\n",
+    )
+    .unwrap();
+    let fix = |request: Option<&str>| {
+        w.engine.start_run(StartRun {
+            workflow: "fix-pr".into(),
+            ticket: None,
+            pull_request: Some(pr()),
+            folder: w.folder.clone(),
+            started_by: "Difflet: Luc".into(),
+            request: request.map(str::to_string),
+        })
+    };
+    assert!(fix(None).unwrap_err().message.contains("say what you want done"));
+    let run = fix(Some("Fix this review finding.\n\nThe tag is not pinned")).unwrap();
+    assert_eq!(run.request.as_deref(), Some("Fix this review finding.\n\nThe tag is not pinned"));
+    let (job, prompt) = w.last_start();
+    assert!(prompt.starts_with("GitHub pull request acme/shop#412"), "{prompt}");
+    assert!(prompt.contains("## What was asked\n\nFix this review finding."), "{prompt}");
+    // Someone else's code: nothing is changed unasked, whatever the agent type says
+    let spec = w.spec_of(&job);
+    assert!(spec.user_settings_only);
+    assert_eq!(spec.ask, crate::agent::AskPolicy::BeforeWrites);
+    // Found with the pull request's reviews, and told apart by its request
+    let review = start(&w, "review-pr", None, Some(pr())).unwrap();
+    let found = w.engine.pull_request_runs("acme/shop#412").unwrap();
+    let requests: Vec<_> = found.iter().map(|r| (r.id.as_str(), r.request.is_some())).collect();
+    assert!(requests.contains(&(run.id.as_str(), true)) && requests.contains(&(review.id.as_str(), false)), "{requests:?}");
+}
+
 #[test]
 fn a_ticket_run_keeps_the_folders_settings() {
     let w = world();
