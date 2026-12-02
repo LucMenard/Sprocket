@@ -16,10 +16,11 @@ pub const EXAMPLE: (&str, &str) = ("fix-a-bug.yaml", include_str!("../../workflo
 /// The workflow Tracket's "Ask an agent" uses, also written into an empty folder.
 pub const ASK_EXAMPLE: (&str, &str) = ("ask-an-agent.yaml", include_str!("../../workflows/ask-an-agent.yaml"));
 /// More examples for an empty folder, built on the shared example agents.
-const MORE_EXAMPLES: [(&str, &str); 4] = [
+const MORE_EXAMPLES: [(&str, &str); 5] = [
     ("build-a-feature.yaml", include_str!("../../workflows/build-a-feature.yaml")),
     ("review-a-change.yaml", include_str!("../../workflows/review-a-change.yaml")),
     ("review-a-pull-request.yaml", include_str!("../../workflows/review-a-pull-request.yaml")),
+    ("fix-a-pull-request.yaml", include_str!("../../workflows/fix-a-pull-request.yaml")),
     ("design-a-feature.yaml", include_str!("../../workflows/design-a-feature.yaml")),
 ];
 
@@ -622,6 +623,12 @@ pub struct Workflow {
 }
 
 impl Workflow {
+    /// Whether Tracket lists it: a workflow offered there, or one that runs what someone asks (its "Ask an agent").
+    /// One that runs what is asked on a pull request is Difflet's (its Fix), and not Tracket's unless offered there too.
+    pub fn offered_in_tracket(&self) -> bool {
+        self.offer_in_tracket || (self.for_requests && !self.offer_for_pull_requests)
+    }
+
     /// Every step, nested ones included, in the order they are written.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn all_steps(&self) -> Vec<&Step> {
@@ -1213,7 +1220,7 @@ mod tests {
         let tempdir = tempfile::tempdir().unwrap();
         let list = load_all(&tempdir.path().join("workflows")).unwrap();
         assert!(list.problems.is_empty(), "{:?}", list.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
-        assert_eq!(list.workflows.len(), 6);
+        assert_eq!(list.workflows.len(), 7);
     }
 
     #[test]
@@ -1456,13 +1463,18 @@ board: false").contains("board"));
         let folder = dir.path().join("workflows");
         let first = load_all(&folder).unwrap();
         let ids: Vec<_> = first.workflows.iter().map(|w| w.id.as_str()).collect();
-        assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change", "review-a-pull-request"]);
+        assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "fix-a-pull-request", "review-a-change", "review-a-pull-request"]);
         assert!(first.workflows[0].for_requests);
+        // What Tracket lists: its own, and "Ask an agent"; not what runs what Difflet asks on a pull request
+        let in_tracket: Vec<_> = first.workflows.iter().filter(|w| w.offered_in_tracket()).map(|w| w.id.as_str()).collect();
+        assert_eq!(in_tracket, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change"]);
+        let fix = first.workflows.iter().find(|w| w.id == "fix-a-pull-request").unwrap();
+        assert!(fix.for_requests && fix.offer_for_pull_requests);
         assert!(dir.path().join("agents").join("planner.yaml").exists());
 
         std::fs::write(folder.join("broken.yaml"), "name: [").unwrap();
         let second = load_all(&folder).unwrap();
-        assert_eq!((second.workflows.len(), second.problems.len()), (6, 1));
+        assert_eq!((second.workflows.len(), second.problems.len()), (7, 1));
         assert!(second.problems[0].file.ends_with("broken.yaml"));
     }
 

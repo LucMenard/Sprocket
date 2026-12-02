@@ -457,6 +457,11 @@ Difflet, a second companion app, reviews GitHub pull requests with Sprocket's ag
   read-only, reads only inside the folder (`folderOnly`, `agent-host/src/paths.ts`), user settings only, no MCP server
   started, no board, limits. A fork that reports the job's own session id is stopped. Not yet checked against a real
   session: whether a resumed turn's cost is its own or the session's total (the engine adds them up). Protocol 9 (8 is "Talk with a step's agent").
+- **Fix, done:** no new call. A workflow with both `offerForPullRequests` and `forRequests` is what Difflet's Fix
+  starts (`POST /v1/runs` with `pullRequest` and `request`), and it tells such a run from a review by its `request`.
+  `GET /v1/workflows?offered=true` leaves it out (`Workflow::offered_in_tracket`), as Tracket takes the first
+  workflow that runs requests for its "Ask an agent". The *Fix on a pull request* example ships with it: its agent
+  changes files only, and Difflet commits and pushes.
 
 ## Open decisions
 

@@ -292,7 +292,10 @@ export function WorkflowInspector({
             <input type="checkbox" className="mt-0.5 size-4" checked={draft.offerForPullRequests} onChange={(e) => editing.setField('offerForPullRequests', e.target.checked)} />
             <span className="flex flex-col gap-0.5">
               <span className="font-medium">Offer it on pull requests</span>
-              <span className="text-xs text-ct-text-3">Difflet runs it on a checkout of the pull request; steps read it as {'{{ pr.number }}'}, {'{{ pr.baseRef }}'}</span>
+              <span className="text-xs text-ct-text-3">
+                Difflet runs it on a checkout of the pull request; steps read it as {'{{ pr.number }}'}, {'{{ pr.baseRef }}'}. With "Runs what you ask", it is what Difflet's Fix starts,
+                and Tracket doesn't list it
+              </span>
             </span>
           </label>
           <TriggersPanel draft={draft} editing={editing} workflowId={workflowId} dirty={dirty} launchable={launchable} />

@@ -151,6 +151,12 @@ Windows only for now.
   never applied by itself. The *Review a pull request* example runs the code and security reviewers side by side on a
   pull request, then a small `summarizer` sums the review up; copy it and `agents/summarizer.yaml` into an existing
   folder to get them.
+- **Fixing on a pull request.** A workflow that is both offered on pull requests and runs what you ask is what
+  Difflet's *Fix* starts, with a review finding or a reviewer's comment as the request. The
+  [*Fix on a pull request*](workflows/fix-a-pull-request.yaml) example has its own `pr-fixer` change the checkout's files and
+  nothing else (it reads with git unasked, and is told not to commit, push or run the code): Difflet shows the change and pushes it when its user says so. On a pull request every change and
+  every command waits for your approval in Sprocket, as its code is someone else's. Tracket doesn't list such a
+  workflow. Copy the file into an existing folder to get it.
 - **Questions.** A quick question to an agent type about some code, outside any run (Difflet's Explain): one
   session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
   board, and only your user settings (never the folder's settings, hooks or `CLAUDE.md`). Each turn stops at 30 agent
