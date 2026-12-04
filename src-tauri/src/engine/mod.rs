@@ -35,6 +35,7 @@ use crate::host::protocol::{Behavior, CoreMessage, HostMessage};
 use crate::workflow::{self, Workflow};
 use steps::{load_run, Ended, Out};
 pub use approvals::{PendingApproval, RuleView};
+pub use views::Held;
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
@@ -291,24 +292,34 @@ impl Engine {
     /// next time. Returns the rule, or None when nothing was remembered (a gate, a rejection, or an ask too open
     /// to remember).
     pub fn decide_with(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool) -> Result<Option<RuleView>> {
+        self.decide_core(approval_id, approve, reason, by, always, false)
+    }
+
+    /// Decides now. A held approval can only be decided by its own timer (`release`), so a direct decision can't
+    /// slip past an undo.
+    fn decide_core(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool, release: bool) -> Result<Option<RuleView>> {
         if always && !approve {
             return Err(AppError::new("invalid", "Only an approval can be remembered as always"));
         }
         self.change(|conn, out| {
             let rule = if always { approvals::remember(conn, approval_id, by)? } else { None };
-            let row: Option<(String, String, Option<String>, Option<String>)> = conn
+            let row: Option<(String, String, Option<String>, Option<String>, bool)> = conn
                 .query_row(
-                    "SELECT kind, run_id, job_id, ask_id FROM approvals WHERE id = ?1 AND state = 'pending'",
+                    "SELECT kind, run_id, job_id, ask_id, hold_until IS NOT NULL FROM approvals WHERE id = ?1 AND state = 'pending'",
                     [approval_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
-            let Some((kind, run_id, job_id, ask_id)) = row else {
+            let Some((kind, run_id, job_id, ask_id, held)) = row else {
                 return Err(AppError::new("conflict", "That approval was already decided, or has expired"));
             };
+            if held && !release {
+                return Err(AppError::new("conflict", "That approval is already decided and about to apply: undo it first to decide again"));
+            }
             let state = if approve { "approved" } else { "rejected" };
             conn.execute(
-                &format!("UPDATE approvals SET state = ?2, reason = ?3, decided_by = ?4, decided_at = {NOW} WHERE id = ?1"),
+                &format!("UPDATE approvals SET state = ?2, reason = ?3, decided_by = ?4, decided_at = {NOW},
+                    hold_decision = NULL, hold_reason = NULL, hold_by = NULL, hold_always = 0, hold_until = NULL WHERE id = ?1"),
                 params![approval_id, state, reason, by],
             )?;
             steps::activity(conn, &run_id, job_id.as_deref(), &format!("{kind}.{state}"), &match &reason { Some(r) => format!("{by}: {r}"), None => by.to_string() })?;
@@ -349,6 +360,36 @@ impl Engine {
             steps::drive(conn, &run_id, out)?;
             Ok(rule)
         })
+    }
+
+    /// Decides in `seconds` unless undone first (see `approvals::hold`). The run goes on only when the time is up.
+    pub fn hold_decision(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool, seconds: u32) -> Result<Held> {
+        self.change(|conn, _| approvals::hold(conn, approval_id, approve, reason.as_deref(), by, always, seconds))
+    }
+
+    /// Takes a held decision back, while its time has not passed.
+    pub fn undo_decision(&self, approval_id: &str, by: &str) -> Result<()> {
+        self.change(|conn, _| {
+            let (run_id, job_id) = approvals::undo(conn, approval_id)?;
+            steps::activity(conn, &run_id, job_id.as_deref(), "approval.undone", by)
+        })
+    }
+
+    /// Applies the held decisions whose time has passed. Returns how many.
+    pub fn apply_due_decisions(&self) -> usize {
+        let due = {
+            let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+            approvals::due(&conn).unwrap_or_default()
+        };
+        let mut applied = 0;
+        for d in due {
+            match self.decide_core(&d.id, d.approve, d.reason, &d.by, d.always, true) {
+                Ok(_) => applied += 1,
+                // Its run was cancelled meanwhile: the approval expired, nothing to apply
+                Err(e) => log::warn!("engine: applying a held decision: {}", e.message),
+            }
+        }
+        applied
     }
 
     /// Every pending approval of every run, oldest first.
@@ -463,6 +504,7 @@ impl Engine {
         self.change(|conn, _| {
             review::interrupt_all(conn, "Sprocket was closed while it ran")?;
             questions::interrupt_all(conn, "Sprocket was closed while it was answered")?;
+            approvals::clear_holds(conn)?;
             steps::interrupt_all(conn, "Sprocket was closed while it ran")
         })
     }

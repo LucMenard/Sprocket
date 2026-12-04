@@ -203,6 +203,8 @@ struct Decision {
     by: Option<String>,
     /// `once` (the default) or `always`: remember an approved tool ask as a rule for that agent
     scope: Option<String>,
+    /// Hold the decision this many seconds (1 to 30) so it can be undone with `POST /v1/approvals/{id}/undo`
+    undo_seconds: Option<u32>,
 }
 
 async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Json<Decision>) -> Response {
@@ -217,7 +219,16 @@ async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Js
         Some(_) => return error(StatusCode::BAD_REQUEST, "`scope` must be once or always"),
     };
     let by = d.by.unwrap_or_else(|| "Tracket".into());
+    if let Some(seconds) = d.undo_seconds.filter(|s| *s > 0) {
+        return respond(ctx.engine.hold_decision(&id, approve, d.reason, &by, always, seconds).map(|held| json!({ "ok": true, "held": held })));
+    }
     respond(ctx.engine.decide_with(&id, approve, d.reason, &by, always).map(|rule| json!({ "ok": true, "rule": rule })))
+}
+
+/// Takes back a decision still held (see `undoSeconds`); 409 once it was applied.
+async fn undo_decision(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Query<By>) -> Response {
+    let by = q.by.unwrap_or_else(|| "Tracket".into());
+    respond(ctx.engine.undo_decision(&id, &by).map(|()| json!({ "ok": true })))
 }
 
 /// Every pending approval of every run, oldest first: one list for a Requests screen or a badge.
@@ -331,6 +342,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/approvals", get(pending_approvals))
         .route("/v1/events", get(events))
         .route("/v1/approvals/{id}", post(decide))
+        .route("/v1/approvals/{id}/undo", post(undo_decision))
         .route("/v1/approval-rules", get(approval_rules))
         .route("/v1/approval-rules/{id}", axum::routing::delete(remove_approval_rule))
         .layer(middleware::from_fn_with_state(ctx.clone(), require_token))

@@ -12,10 +12,10 @@ use serde_json::Value;
 use crate::db::NOW;
 use crate::error::{AppError, Result};
 
-use super::views::ApprovalView;
+use super::views::{ApprovalView, Held};
 
 /// A pending approval with what a list outside its run needs to place it.
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, PartialEq)]
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingApproval {
@@ -49,7 +49,8 @@ pub struct RuleView {
 pub fn pending(conn: &Connection) -> Result<Vec<PendingApproval>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.kind, a.job_id, a.summary, a.tool_name, a.input, a.created_at,
-                r.id, r.number, r.workflow_id, r.workflow_json, j.step_id, r.ticket_key, r.pr_key, r.state
+                r.id, r.number, r.workflow_id, r.workflow_json, j.step_id, r.ticket_key, r.pr_key, r.state,
+                a.hold_decision, a.hold_by, a.hold_until
          FROM approvals a
          JOIN runs r ON r.id = a.run_id
          LEFT JOIN jobs j ON j.id = a.job_id
@@ -69,6 +70,7 @@ pub fn pending(conn: &Connection) -> Result<Vec<PendingApproval>> {
                     tool_name: r.get(4)?,
                     input: input.and_then(|i| serde_json::from_str(&i).ok()),
                     created_at: r.get(6)?,
+                    held: held_from(r.get(15)?, r.get(16)?, r.get(17)?),
                 },
                 run_id: r.get(7)?,
                 run_number: r.get(8)?,
@@ -86,6 +88,85 @@ pub fn pending(conn: &Connection) -> Result<Vec<PendingApproval>> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
+}
+
+pub fn held_from(decision: Option<String>, by: Option<String>, until: Option<String>) -> Option<Held> {
+    Some(Held { decision: decision?, by: by.unwrap_or_default(), until: until? })
+}
+
+/// The longest a decision can be held: long enough to notice a slip, short enough that the agent isn't left waiting
+pub const MAX_HOLD_SECONDS: u32 = 30;
+
+/// Holds a decision on a pending approval for `seconds`, to be applied then. Nothing happens to the run meanwhile.
+pub fn hold(conn: &Connection, id: &str, approve: bool, reason: Option<&str>, by: &str, always: bool, seconds: u32) -> Result<Held> {
+    if seconds == 0 || seconds > MAX_HOLD_SECONDS {
+        return Err(AppError::new("invalid", format!("`undoSeconds` is between 1 and {MAX_HOLD_SECONDS}")));
+    }
+    if always && !approve {
+        return Err(AppError::new("invalid", "Only an approval can be remembered as always"));
+    }
+    let row: Option<(String, Option<String>)> = conn
+        .query_row("SELECT kind, hold_until FROM approvals WHERE id = ?1 AND state = 'pending'", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let Some((kind, held)) = row else {
+        return Err(AppError::new("conflict", "That approval was already decided, or has expired"));
+    };
+    if held.is_some() {
+        return Err(AppError::new("conflict", "That approval is already decided: undo it first to decide again"));
+    }
+    if always && kind != "tool" {
+        return Err(AppError::new("invalid", "Only a tool ask can be allowed always"));
+    }
+    conn.execute(
+        &format!(
+            "UPDATE approvals SET hold_decision = ?2, hold_reason = ?3, hold_by = ?4, hold_always = ?5,
+                    hold_until = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+{seconds} seconds') WHERE id = ?1"
+        ),
+        params![id, if approve { "approve" } else { "reject" }, reason, by, always],
+    )?;
+    let held: (String, String, String) =
+        conn.query_row("SELECT hold_decision, hold_by, hold_until FROM approvals WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(Held { decision: held.0, by: held.1, until: held.2 })
+}
+
+/// Takes a held decision back. Returns the run's id and job for the log; a conflict when nothing is held.
+pub fn undo(conn: &Connection, id: &str) -> Result<(String, Option<String>)> {
+    let row: Option<(String, Option<String>)> = conn
+        .query_row("SELECT run_id, job_id FROM approvals WHERE id = ?1 AND state = 'pending' AND hold_until IS NOT NULL", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let Some(found) = row else {
+        return Err(AppError::new("conflict", "Nothing to undo: it was already applied, or it was never decided"));
+    };
+    conn.execute("UPDATE approvals SET hold_decision = NULL, hold_reason = NULL, hold_by = NULL, hold_always = 0, hold_until = NULL WHERE id = ?1", [id])?;
+    Ok(found)
+}
+
+/// A held decision whose time has passed.
+pub struct Due {
+    pub id: String,
+    pub approve: bool,
+    pub reason: Option<String>,
+    pub by: String,
+    pub always: bool,
+}
+
+pub fn due(conn: &Connection) -> Result<Vec<Due>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, hold_decision, hold_reason, hold_by, hold_always FROM approvals
+         WHERE state = 'pending' AND hold_until IS NOT NULL AND hold_until <= {NOW} ORDER BY hold_until"
+    ))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(Due { id: r.get(0)?, approve: r.get::<_, String>(1)? == "approve", reason: r.get(2)?, by: r.get(3)?, always: r.get(4)? })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// Whatever was held when Sprocket closed is not decided: nothing was applied, so it asks again.
+pub fn clear_holds(conn: &Connection) -> Result<()> {
+    conn.execute("UPDATE approvals SET hold_decision = NULL, hold_reason = NULL, hold_by = NULL, hold_always = 0, hold_until = NULL WHERE hold_until IS NOT NULL", [])?;
+    Ok(())
 }
 
 /// How an approval ended: `pending`, `approved`, `rejected` or `expired`; None when there is no such approval.

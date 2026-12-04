@@ -86,3 +86,128 @@ fn only_an_approved_tool_ask_can_be_allowed_always() {
     assert!(w.engine.decide_with(&chained.approval.id, true, None, "Luc", true).unwrap().is_none());
     assert!(w.engine.approval_rules().unwrap().is_empty());
 }
+
+// ---- Undo: a decision held for a few seconds ----
+
+/// Makes a held decision due now, as if its seconds had passed.
+fn pass_the_time(w: &World) {
+    let conn = w.engine.db.0.lock().unwrap();
+    conn.execute("UPDATE approvals SET hold_until = '2000-01-01T00:00:00.000Z' WHERE hold_until IS NOT NULL", []).unwrap();
+}
+
+#[test]
+fn a_held_decision_changes_nothing_until_its_time_is_up() {
+    let w = world();
+    let run = w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+
+    let held = w.engine.hold_decision(&id, true, None, "Luc", false, 10).unwrap();
+    assert_eq!((held.decision.as_str(), held.by.as_str()), ("approve", "Luc"));
+    // Still pending, shown as held, and the agent has not been answered
+    let p = w.engine.pending_approvals().unwrap().remove(0);
+    assert_eq!(p.approval.held, Some(held));
+    assert!(answers(&w, "ask-1").is_empty());
+    assert_eq!(w.run(&run.id).state, "waiting");
+    // Nothing is due yet
+    assert_eq!(w.engine.apply_due_decisions(), 0);
+
+    pass_the_time(&w);
+    assert_eq!(w.engine.apply_due_decisions(), 1);
+    assert_eq!(answers(&w, "ask-1"), [true]);
+    assert!(w.engine.pending_approvals().unwrap().is_empty());
+    assert_eq!(w.run(&run.id).state, "running");
+}
+
+#[test]
+fn undo_takes_a_held_decision_back_and_the_agent_keeps_waiting() {
+    let w = world();
+    let run = w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.hold_decision(&id, false, Some("no".into()), "Luc", false, 10).unwrap();
+
+    w.engine.undo_decision(&id, "Luc").unwrap();
+    assert_eq!(w.engine.pending_approvals().unwrap()[0].approval.held, None);
+    pass_the_time(&w);
+    assert_eq!(w.engine.apply_due_decisions(), 0);
+    assert!(answers(&w, "ask-1").is_empty());
+    assert_eq!(w.run(&run.id).state, "waiting");
+    // It can be decided again, and there is nothing left to undo
+    assert!(w.engine.undo_decision(&id, "Luc").is_err());
+    w.engine.decide(&id, true, None, "Luc").unwrap();
+    assert_eq!(answers(&w, "ask-1"), [true]);
+}
+
+#[test]
+fn a_held_approval_cannot_be_decided_again_or_held_twice_but_undone_first() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.hold_decision(&id, true, None, "Luc", false, 10).unwrap();
+    assert!(w.engine.decide(&id, false, None, "Someone else").is_err(), "a direct decision can't slip past the hold");
+    assert!(w.engine.hold_decision(&id, false, None, "Someone else", false, 10).is_err());
+    w.engine.undo_decision(&id, "Luc").unwrap();
+    assert!(w.engine.hold_decision(&id, false, None, "Someone else", false, 10).is_ok());
+}
+
+#[test]
+fn undo_after_the_decision_was_applied_is_a_conflict() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.hold_decision(&id, true, None, "Luc", false, 5).unwrap();
+    pass_the_time(&w);
+    w.engine.apply_due_decisions();
+    assert_eq!(w.engine.undo_decision(&id, "Luc").unwrap_err().kind, "conflict");
+}
+
+#[test]
+fn always_is_remembered_when_the_hold_is_applied_not_before() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "git diff HEAD");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.hold_decision(&id, true, None, "Luc", true, 10).unwrap();
+    assert!(w.engine.approval_rules().unwrap().is_empty(), "undo would leave a rule behind otherwise");
+    pass_the_time(&w);
+    w.engine.apply_due_decisions();
+    assert_eq!(w.engine.approval_rules().unwrap().len(), 1);
+}
+
+#[test]
+fn the_hold_is_bounded_and_a_cancelled_run_drops_it() {
+    let w = world();
+    let run = w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    for seconds in [0, 31] {
+        assert_eq!(w.engine.hold_decision(&id, true, None, "Luc", false, seconds).unwrap_err().kind, "invalid");
+    }
+    assert!(w.engine.hold_decision(&id, false, None, "Luc", true, 5).is_err(), "never always on a rejection");
+    w.engine.hold_decision(&id, true, None, "Luc", false, 5).unwrap();
+    w.engine.cancel_run(&run.id, "Luc").unwrap();
+    pass_the_time(&w);
+    assert_eq!(w.engine.apply_due_decisions(), 0, "the approval expired with its run");
+}
+
+#[test]
+fn a_held_decision_does_not_survive_a_restart() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.hold_decision(&id, true, None, "Luc", false, 10).unwrap();
+    w.engine.recover().unwrap();
+    let still_held: i64 = w.engine.db.0.lock().unwrap().query_row("SELECT count(*) FROM approvals WHERE hold_until IS NOT NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(still_held, 0);
+}

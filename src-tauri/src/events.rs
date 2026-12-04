@@ -6,7 +6,7 @@
 //! sees the latest one.
 //!
 //! Events: `snapshot` (once, first: everything pending and every run's state), `approval.created`,
-//! `approval.decided` (approved, rejected or expired), `run.changed` (a run started or its state changed).
+//! `approval.changed` (held for undo, or taken back), `approval.decided` (approved, rejected or expired), `run.changed` (a run started or its state changed).
 
 use std::collections::BTreeMap;
 
@@ -55,6 +55,12 @@ pub fn diff(before: &Picture, after: &Picture, state_of: impl Fn(&str) -> Option
             events.push(("approval.created", json!(approval)));
         }
     }
+    for (id, approval) in &after.approvals {
+        // Held for undo, or taken back
+        if before.approvals.get(id).is_some_and(|was| was != approval) {
+            events.push(("approval.changed", json!(approval)));
+        }
+    }
     for (id, approval) in &before.approvals {
         if !after.approvals.contains_key(id) {
             let state = state_of(id).unwrap_or_else(|| "expired".into());
@@ -79,7 +85,7 @@ mod tests {
         serde_json::from_value(json!({
             "id": id, "kind": "tool", "jobId": "j", "summary": "Bash", "toolName": "Bash", "input": null, "createdAt": "t",
             "runId": "r1", "runNumber": 1, "workflowId": "w", "workflowName": "W", "stepId": "plan", "ticketKey": "SIS-1",
-            "prKey": null, "runState": "waiting"
+            "prKey": null, "runState": "waiting", "held": null
         }))
         .unwrap()
     }
@@ -111,6 +117,18 @@ mod tests {
         assert_eq!(events[0].1, json!({"id": "a1", "runId": "r1", "state": "rejected"}));
         // Not found in the database any more: it expired with its run
         assert_eq!(diff(&before, &after, |_| None)[0].1["state"], "expired");
+    }
+
+    #[test]
+    fn holding_a_decision_and_undoing_it_are_changes_of_the_same_approval() {
+        let plain = approval("a1");
+        let mut held = approval("a1");
+        held.approval.held = Some(crate::engine::Held { decision: "approve".into(), by: "Luc".into(), until: "t".into() });
+        let (a, b) = (Picture::new(vec![plain], vec![]), Picture::new(vec![held], vec![]));
+        let held_events = diff(&a, &b, |_| None);
+        assert_eq!(names(&held_events), ["approval.changed"]);
+        assert_eq!(held_events[0].1["held"]["decision"], "approve");
+        assert_eq!(names(&diff(&b, &a, |_| None)), ["approval.changed"]);
     }
 
     #[test]

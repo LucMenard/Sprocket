@@ -124,6 +124,7 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(ctx.clone());
 
     schedule(ctx.engine.clone());
+    apply_held_decisions(ctx.engine.clone());
     api::serve(ctx);
     let launch = host::find_claude()
         .ok_or_else(|| "Claude Code isn't installed: no claude.exe in ~/.local/bin or on the PATH".to_string())
@@ -140,6 +141,15 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray::create(app)?;
     open_view_from_env(app);
     Ok(())
+}
+
+/// Applies a decision held for undo once its few seconds are up. It looks every second; most of the time nothing is
+/// held and the look is one indexed query.
+fn apply_held_decisions(engine: Arc<engine::Engine>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.apply_due_decisions()));
+    });
 }
 
 /// Looks at the workflows' schedules every 15 seconds, for as long as the app runs.
