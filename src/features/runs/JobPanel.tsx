@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Dialog } from '@/components/Dialog'
 import { KindIcon } from '@/components/FlowGraph'
@@ -8,6 +9,7 @@ import { describe } from '@/lib/activity'
 import { api, prNumber, type AppError, type Finding, type Job, type Run } from '@/lib/api'
 import { duration, startedFrom, usd, when } from '@/lib/format'
 import { findPlace, scopeLabel } from '@/lib/steps'
+import { cn } from '@/lib/utils'
 import { StateDot, stateLabel } from './StateBadge'
 import { Transcript } from './Transcript'
 import { useRunSelection } from './useRunSelection'
@@ -145,7 +147,7 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
  * Talking with the step's agent. While it works, a message reaches it at its next turn (it shows in its session).
  * Once it's over, a message resumes its session as a chat: the run doesn't wait for it.
  */
-export function Talk({ run, job }: { run: Run; job: Job }) {
+export function Talk({ run, job, bare }: { run: Run; job: Job; bare?: boolean }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -164,8 +166,8 @@ export function Talk({ run, job }: { run: Run; job: Job }) {
   const shown = chats.find((c) => c.id === open)
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[13px] font-semibold">Talk with the agent</span>
-      {chats.length > 0 && (
+      {!bare && <span className="text-[13px] font-semibold">Talk with the agent</span>}
+      {!bare && chats.length > 0 && (
         <ol className="flex flex-col gap-2">
           {chats.map((c) => (
             <li key={c.id} className="flex flex-col gap-1.5 rounded-lg border border-ct-border p-2.5 text-[13px]">
@@ -194,7 +196,7 @@ export function Talk({ run, job }: { run: Run; job: Job }) {
         }}
       >
         <textarea
-          className="ct-input min-h-16"
+          className="ct-input min-h-16 resize-y py-2.5 leading-normal"
           aria-label="Message to the agent"
           placeholder={working ? 'Tell it something while it works…' : 'Ask about what it did, or ask for a change…'}
           value={text}
@@ -207,7 +209,7 @@ export function Talk({ run, job }: { run: Run; job: Job }) {
           }}
         />
         <span className="flex items-center gap-2">
-          <span className="flex-1 text-xs text-ct-text-3">
+          <span className="flex-1 text-xs text-[var(--mfg)]">
             {working
               ? 'It reads this at its next turn: open its session to follow.'
               : chatting
@@ -215,7 +217,7 @@ export function Talk({ run, job }: { run: Run; job: Job }) {
                 : 'Its session picks up again to answer you. The run doesn’t wait.'}
           </span>
           <button type="submit" className="ct-btn ct-btn-sm ct-btn-primary" disabled={!text.trim() || send.isPending}>
-            Send
+            Send <kbd className="ml-1 text-[11px] opacity-60">Ctrl ↵</kbd>
           </button>
         </span>
         {send.error && <p className="text-xs text-ct-failed">{(send.error as unknown as AppError).message}</p>}
@@ -226,6 +228,37 @@ export function Talk({ run, job }: { run: Run; job: Job }) {
         </Dialog>
       )}
     </div>
+  )
+}
+
+/** A section that folds: its title is the button; open or closed to start with */
+function Fold({ title, open: initial = true, children }: { title: ReactNode; open?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(initial)
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-mx-1 flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left text-[13px] font-semibold hover:bg-[var(--hover)]">
+        <ChevronRight className={cn('size-3.5 flex-none text-[var(--mfg)] transition-transform', open && 'rotate-90')} aria-hidden />
+        {title}
+      </button>
+      {open && children}
+    </div>
+  )
+}
+
+/** What you asked an agent after its step, and its answers, as a conversation */
+export function Chats({ run, job }: { run: Run; job: Job }) {
+  const chats = run.jobs.filter((j) => j.kind === 'chat' && j.parentJob === job.id)
+  return (
+    <>
+      {chats.map((c) => (
+        <div key={c.id} className="flex flex-col gap-2.5 text-[13px] leading-normal">
+          <p className="max-w-[86%] self-end rounded-[14px] bg-[var(--btn)] px-3.5 py-2.5 whitespace-pre-wrap text-[var(--btn-fg)]">{c.question}</p>
+          {c.output && <p className="max-w-[86%] self-start rounded-[14px] bg-[var(--raise)] px-3.5 py-2.5 whitespace-pre-wrap">{c.output}</p>}
+          {!c.output && (c.state === 'running' || c.state === 'waiting') && <p className="self-start text-xs text-[var(--mfg)]">Answering…</p>}
+          {c.error && <p className="self-start text-xs text-[var(--t-f)]">{c.error}</p>}
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -242,8 +275,7 @@ function Findings({ run, jobId }: { run: Run; jobId: string }) {
   const findings = (data ?? []).filter((f) => f.jobIds.includes(jobId))
   if (!findings.length) return null
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[13px] font-semibold">Findings · {findings.length}</span>
+    <Fold title={`Findings · ${findings.length}`}>
       <ol className="flex flex-col gap-2">
         {findings.map((f) => (
           <li key={f.id} className="flex flex-col gap-1 rounded-lg border border-ct-border p-3 text-[13px]">
@@ -263,12 +295,12 @@ function Findings({ run, jobId }: { run: Run; jobId: string }) {
           </li>
         ))}
       </ol>
-    </div>
+    </Fold>
   )
 }
 
 /** The selected step: its job (in a loop, one per item; an earlier attempt), what it waits for, its log and session. */
-export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
+export function JobPanel({ run, stepId, onOpenSession }: { run: Run; stepId: string; onOpenSession?: (jobId: string) => void }) {
   const queryClient = useQueryClient()
   const place = findPlace(run.steps, stepId)
   const step = place?.step
@@ -409,24 +441,21 @@ export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
           <Findings run={run} jobId={job.id} />
 
           {job.data != null && step.kind !== 'forEach' ? (
-            <div className="flex flex-col gap-2">
-              <span className="text-[13px] font-semibold">JSON output</span>
+            <Fold title="JSON output">
               <pre className="max-h-60 overflow-auto rounded-lg border border-ct-border bg-ct-subtle p-3 text-xs whitespace-pre-wrap ct-mono">{JSON.stringify(job.data, null, 2)}</pre>
-            </div>
+            </Fold>
           ) : (
             job.output &&
             step.kind !== 'condition' && (
-              <div className="flex flex-col gap-2">
-                <span className="text-[13px] font-semibold">{step.kind === 'approval' ? 'Note' : step.kind === 'forEach' ? 'Results' : 'Output'}</span>
+              <Fold title={step.kind === 'approval' ? 'Note' : step.kind === 'forEach' ? 'Results' : 'Output'}>
                 <pre className="max-h-60 overflow-auto rounded-lg border border-ct-border bg-ct-subtle p-3 text-xs whitespace-pre-wrap ct-mono">{job.output}</pre>
-              </div>
+              </Fold>
             )
           )}
 
           {runsAgent && (job.kind === 'agent' || job.kind === 'action') && <Talk run={run} job={job} />}
 
-          <div className="flex flex-col gap-2">
-            <span className="text-[13px] font-semibold">Log</span>
+          <Fold title={`Log · ${job.log.length}`} open={false}>
             <ol className="ct-log flex flex-col">
               {job.log.map((line, i) => (
                 <li key={i} className="flex gap-2.5 whitespace-pre">
@@ -435,7 +464,7 @@ export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
                 </li>
               ))}
             </ol>
-          </div>
+          </Fold>
           {retry.error && <p className="text-xs text-ct-failed">{(retry.error as unknown as AppError).message}</p>}
 
           {(canRetry || runsAgent) && (
@@ -446,7 +475,7 @@ export function JobPanel({ run, stepId }: { run: Run; stepId: string }) {
                 </button>
               )}
               {runsAgent && (
-                <button type="button" className="ct-btn" onClick={() => setSessionOpen(true)}>
+                <button type="button" className="ct-btn" onClick={() => (onOpenSession && job ? onOpenSession(job.id) : setSessionOpen(true))}>
                   Open agent session
                 </button>
               )}
