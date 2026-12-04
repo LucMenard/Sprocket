@@ -23,7 +23,7 @@ pub const MAX_CONTEXT: usize = 20_000;
 /// Questions answered at once: each is an agent session
 const MAX_RUNNING: i64 = 4;
 /// A question is quick: it stops well before a step would
-const LIMITS: Limits = Limits { max_turns: 30, budget_usd: 2.0, minutes: 10 };
+const LIMITS: Limits = Limits { max_turns: Some(30), budget_usd: Some(2.0), minutes: Some(10) };
 /// What a question's agent may use, whatever its agent type allows: reading only
 const READ_TOOLS: [&str; 3] = ["Read", "Grep", "Glob"];
 

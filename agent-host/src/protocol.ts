@@ -2,7 +2,7 @@
 // host → core on stdout. Nothing else may be written to stdout; logs go to stderr.
 // The Rust side mirrors these in src-tauri/src/host/protocol.rs. Bump PROTOCOL when either changes.
 
-export const PROTOCOL = 10
+export const PROTOCOL = 11
 
 export type AskPolicy = 'never' | 'before-writes' | 'every-action'
 
@@ -18,8 +18,11 @@ export interface AgentSpec {
   board: BoardAccess
   /** The agent types it may ask with ask_agent; none: no such tool */
   colleagues: { id: string; description: string | null }[]
-  /** A team member's stop rules: turns of its session, its budget, minutes of work (waiting for a person aside) */
-  limits: { maxTurns: number; budgetUsd: number; minutes: number } | null
+  /**
+   * Its stop rules (a team member's, a question's, or its agent type's): turns of its session, its budget, minutes of
+   * work (waiting for a person aside). Each one null: no such limit
+   */
+  limits: { maxTurns: number | null; budgetUsd: number | null; minutes: number | null } | null
   /** Tools that change things are refused (a team member that isn't the writer) */
   readOnly: boolean
   /** In a team step: wait_for_note, and finish for the lead */

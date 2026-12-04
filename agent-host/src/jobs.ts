@@ -255,7 +255,8 @@ export class Jobs {
         : {}),
       hooks: { PreToolUse: [{ hooks: [preToolUse] }] },
       ...(schema ? { outputFormat: { type: 'json_schema', schema } } : {}),
-      ...(agent.limits ? { maxTurns: agent.limits.maxTurns, maxBudgetUsd: agent.limits.budgetUsd } : {}),
+      ...(agent.limits?.maxTurns != null ? { maxTurns: agent.limits.maxTurns } : {}),
+      ...(agent.limits?.budgetUsd != null ? { maxBudgetUsd: agent.limits.budgetUsd } : {}),
       // A fork starts a session of its own from a copy: the job it comes from keeps its session as it was
       ...(resume ? { resume, ...(fork ? { forkSession: true } : {}) } : {}),
       stderr: (line) => process.stderr.write(`[${jobId}] ${line}\n`),
@@ -271,19 +272,21 @@ export class Jobs {
     this.inboxes.set(jobId, inbox)
     let started = false
     let ended = false
-    // A team member's minutes: counted while it works, not while a person is asked something
+    // Its minutes: counted while it works, not while a person is asked something
     let timedOut = false
     let worked = 0
-    const clock = agent.limits
-      ? setInterval(() => {
-          if ((this.asking.get(jobId) ?? 0) > 0) return
-          worked += 5
-          if (worked >= agent.limits!.minutes * 60) {
-            timedOut = true
-            abortController.abort()
-          }
-        }, 5000)
-      : undefined
+    const minutes = agent.limits?.minutes ?? null
+    const clock =
+      minutes != null
+        ? setInterval(() => {
+            if ((this.asking.get(jobId) ?? 0) > 0) return
+            worked += 5
+            if (worked >= minutes * 60) {
+              timedOut = true
+              abortController.abort()
+            }
+          }, 5000)
+        : undefined
     try {
       for await (const message of query({ prompt: inbox, options: this.options(jobId, cwd, agent, abortController, schema, resume, fork) })) {
         if (!started && message.type === 'system' && message.subtype === 'init') {

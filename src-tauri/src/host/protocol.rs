@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::workflow::AskPolicy;
 
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +20,7 @@ pub struct AgentSpec {
     pub board: BoardAccess,
     /// The agent types it may ask with `ask_agent`; none: no such tool
     pub colleagues: Vec<Colleague>,
-    /// A team member's stop rules; none: Claude Code's own
+    /// Its stop rules (a team member's, a question's, or its agent type's); none: Claude Code's own
     pub limits: Option<Limits>,
     /// May only read: tools that change things are refused (a team member that isn't the writer)
     pub read_only: bool,
@@ -39,9 +39,10 @@ pub struct AgentSpec {
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
-    pub max_turns: u32,
-    pub budget_usd: f64,
-    pub minutes: u32,
+    /// Each one left out: no such limit
+    pub max_turns: Option<u32>,
+    pub budget_usd: Option<f64>,
+    pub minutes: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

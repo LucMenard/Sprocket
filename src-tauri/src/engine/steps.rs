@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::db::NOW;
 use crate::error::{AppError, Result};
 use crate::expr;
-use crate::host::protocol::{AgentSpec, BoardAccess, CoreMessage, HostMessage};
+use crate::host::protocol::{AgentSpec, BoardAccess, CoreMessage, HostMessage, Limits};
 use crate::workflow::{as_template, ActionKind, ItemFailure, Step, StepKind, Workflow, MAX_ITEMS};
 
 pub struct Out {
@@ -380,7 +380,8 @@ pub fn agent_spec(run: &RunRow, agent_id: &str) -> Result<AgentSpec> {
         instructions: a.instructions.clone(),
         board,
         colleagues,
-        limits: None,
+        // Its agent type's own stop rules; none set: Claude Code's
+        limits: (!a.limits.is_none()).then_some(Limits { max_turns: a.limits.max_turns, budget_usd: a.limits.budget_usd, minutes: a.limits.minutes }),
         read_only: false,
         team: None,
         allow_bash: a.allow_bash.clone(),
@@ -1179,6 +1180,24 @@ pub fn cancel(conn: &Connection, run_id: &str, by: &str, out: &mut Out) -> Resul
     }
     // Cancelled by itself, not with the run above it: the step that launched it fails
     to_parent(conn, run_id, out)
+}
+
+/// Stops one agent of a run, whoever else works: its job is interrupted, as if Sprocket had closed under it, so
+/// neither its step's retries nor its "on failure" apply, and Retry resumes its session. The run goes on while other
+/// jobs work, then shows as interrupted. A talk after a step only ends; its run never waited for it.
+pub fn stop_job(conn: &Connection, job: &Job, by: &str, out: &mut Out) -> Result<()> {
+    out.messages.push(CoreMessage::JobStop { job_id: job.id.clone() });
+    super::colleagues::stop_asks_of(conn, &job.id, out)?;
+    expire_approvals(conn, &job.run_id, Some(&job.id), false)?;
+    let why = format!("Stopped by {by}");
+    if job.kind == "chat" {
+        end_job(conn, &job.id, Ended { error: Some(&why), ..Ended::new("stopped") })?;
+        activity(conn, &job.run_id, Some(&job.id), "talk.failed", &why)?;
+        return refresh_waiting(conn, &job.run_id);
+    }
+    end_job(conn, &job.id, Ended { error: Some(&why), ..Ended::new("interrupted") })?;
+    activity(conn, &job.run_id, Some(&job.id), "job.interrupted", &format!("{}: {why}", label(&job.step_id, &job.scope)))?;
+    drive(conn, &job.run_id, out)
 }
 
 // ---- Going back ----

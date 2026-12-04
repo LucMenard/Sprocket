@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { Bead, LANES, StageBars, laneOf, runTitle, type Lane } from './look'
 import { RunDetails, type RunTab } from './RunDetails'
 import { StartRunForm } from './StartRunForm'
-import { useRuns } from './useRuns'
+import { useRunLimit, useRuns } from './useRuns'
 import { useRunSelection, type RunFilter } from './useRunSelection'
 
 /** How many items the loops of a step have had, in the places they ran. */
@@ -171,6 +171,7 @@ function RunList({ runs, selected, onPick }: { runs: Run[]; selected?: string; o
  */
 export function RunsView() {
   const { data, error } = useRuns()
+  const { limit, more } = useRunLimit()
   const runs = data ?? []
   const { selected, open, filter, select, setFilter, starting: startWith, start, stopStarting } = useRunSelection()
   const starting = startWith !== null
@@ -216,6 +217,12 @@ export function RunsView() {
       </div>
       {error && <p className="text-[13px] text-[var(--t-f)]">{(error as unknown as AppError).message}</p>}
       {side ? <RunList runs={shown} selected={starting ? undefined : run?.id} onPick={pick} /> : <RunBoard runs={shown} filter={filter} onPick={pick} />}
+      {/* The engine sends the latest finished runs: when it sent as many as asked, there may be older ones */}
+      {runs.filter((r) => !['running', 'waiting', 'interrupted'].includes(r.state)).length >= limit && (
+        <button type="button" className="ct-btn ct-btn-sm ct-btn-ghost self-center" onClick={more}>
+          Show older runs
+        </button>
+      )}
     </section>
   )
 

@@ -92,7 +92,32 @@ const draftOf = (a: AgentType): AgentDraft => ({
   board: a.board,
   colleagues: a.colleagues,
   allowBash: [...a.allowBash],
+  limits: { maxTurns: a.limits?.maxTurns ?? null, budgetUsd: a.limits?.budgetUsd ?? null, minutes: a.limits?.minutes ?? null },
 })
+
+/** One of an agent type's limits: a number, or empty for none */
+function LimitInput({ label, unit, step, value, onChange }: { label: string; unit: string; step: number; value: number | null | undefined; onChange: (v: number | null) => void }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="ct-label">{label}</span>
+      <span className="flex items-center gap-2">
+        <input
+          type="number"
+          min={step}
+          step={step}
+          className="ct-input ct-mono w-full"
+          placeholder="No limit"
+          value={value ?? ''}
+          onChange={(e) => {
+            const n = e.target.valueAsNumber
+            onChange(Number.isFinite(n) && n > 0 ? (step === 1 ? Math.max(1, Math.round(n)) : n) : null)
+          }}
+        />
+        <span className="text-xs whitespace-nowrap text-[var(--mfg)]">{unit}</span>
+      </span>
+    </label>
+  )
+}
 
 /** A shared agent type, editable; Save writes agents/<id>.yaml. */
 export function AgentEditor({
@@ -169,6 +194,12 @@ export function AgentEditor({
             </select>
           </label>
         </div>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4">
+          <LimitInput label="Max turns per run" unit="turns" step={1} value={draft.limits.maxTurns} onChange={(v) => set('limits', { ...draft.limits, maxTurns: v })} />
+          <LimitInput label="Budget per run" unit="USD" step={0.5} value={draft.limits.budgetUsd} onChange={(v) => set('limits', { ...draft.limits, budgetUsd: v })} />
+          <LimitInput label="Run timeout" unit="minutes" step={1} value={draft.limits.minutes} onChange={(v) => set('limits', { ...draft.limits, minutes: v })} />
+        </div>
+        <span className="-mt-2 text-xs text-[var(--mfg)]">Each of its sessions stops at the first limit it reaches. Left empty: no limit of its own.</span>
         <label className="flex flex-col gap-1.5">
           <span className="ct-label">Description</span>
           <textarea className="ct-input h-auto py-2.5 leading-normal" rows={2} value={draft.description ?? ''} onChange={(e) => set('description', e.target.value)} />

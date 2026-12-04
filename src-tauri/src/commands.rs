@@ -57,8 +57,8 @@ pub fn open_data_dir(app: tauri::AppHandle, ctx: State<'_, Arc<Ctx>>) -> Result<
 }
 
 #[tauri::command]
-pub async fn list_runs(ctx: State<'_, Arc<Ctx>>, ticket: Option<String>) -> Result<Vec<RunView>> {
-    ctx.engine.runs(ticket.as_deref())
+pub async fn list_runs(ctx: State<'_, Arc<Ctx>>, ticket: Option<String>, limit: Option<u32>) -> Result<Vec<RunView>> {
+    ctx.engine.runs_up_to(ticket.as_deref(), limit.unwrap_or(crate::engine::RUNS_SHOWN).clamp(1, 10_000))
 }
 
 /// A run's findings: lists of runs carry only how many there are.
@@ -87,6 +87,12 @@ pub async fn post_note(ctx: State<'_, Arc<Ctx>>, run_id: String, body: String, t
 #[tauri::command]
 pub async fn cancel_run(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
     ctx.engine.cancel_run(&id, "Sprocket")
+}
+
+/// Stops one agent while it works; the rest of the run goes on.
+#[tauri::command]
+pub async fn stop_job(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
+    ctx.engine.stop_job(&id, "you")
 }
 
 /// A message from you to a step's agent, while it works or after.
@@ -216,6 +222,12 @@ pub async fn agent_changes(ctx: State<'_, Arc<Ctx>>, agent: String) -> Result<Ve
 #[tauri::command]
 pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: WorkflowDraft) -> Result<workflow::Workflow> {
     catalog::save_workflow(&dirs(&ctx), &id, draft)
+}
+
+/// Turns one trigger of a workflow on or off (Connect)
+#[tauri::command]
+pub async fn set_trigger_on(ctx: State<'_, Arc<Ctx>>, workflow: String, index: usize, on: bool) -> Result<workflow::Workflow> {
+    catalog::set_trigger_on(&dirs(&ctx), &workflow, index, on)
 }
 
 #[tauri::command]
