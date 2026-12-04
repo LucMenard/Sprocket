@@ -1,4 +1,4 @@
-//! Questions: a quick read-only exchange with an agent about some code, outside any run (Difflet's "Explain").
+//! Questions: a quick read-only exchange with an agent about some code, outside any run (LeafDiff's "Explain").
 //! No steps, no approvals, no board: one agent session in a folder, with follow-ups that continue it. A question about
 //! a run's job can start from that job's own session, forked, so the agent knows why it did what it did.
 //!

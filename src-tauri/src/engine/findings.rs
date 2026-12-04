@@ -1,5 +1,5 @@
 //! Findings: what a reviewing agent reports, one problem at a time, through the agent host's `report_finding` tool,
-//! on a step with `findings: true`. Difflet shows them on the lines they point to. Parallel reviewers that find the
+//! on a step with `findings: true`. LeafDiff shows them on the lines they point to. Parallel reviewers that find the
 //! same thing (same place, same title) make one finding, with who found it.
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -63,7 +63,7 @@ pub struct NewFinding {
     pub suggestion: Option<String>,
 }
 
-/// One finding as the UI, Tracket and Difflet see it.
+/// One finding as the UI, Tracket and LeafDiff see it.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FindingView {
@@ -126,7 +126,7 @@ pub fn check(f: NewFinding) -> std::result::Result<NewFinding, String> {
     if suggestion.as_ref().is_some_and(|s| s.chars().count() > MAX_TEXT) {
         return Err(format!("A suggestion is at most {MAX_TEXT} characters"));
     }
-    // Difflet posts a suggestion inside a ``` block: one inside it would end the block early
+    // LeafDiff posts a suggestion inside a ``` block: one inside it would end the block early
     if suggestion.as_ref().is_some_and(|s| s.contains("```")) {
         return Err("A suggestion is the replacement code alone, without ``` fences".into());
     }

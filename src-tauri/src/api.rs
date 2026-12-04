@@ -76,7 +76,7 @@ async fn health(State(ctx): State<Arc<Ctx>>) -> Json<serde_json::Value> {
 #[derive(Deserialize)]
 struct WorkflowsQuery {
     offered: Option<bool>,
-    /// `pr`: the workflows offered on pull requests (Difflet), instead of those offered in Tracket
+    /// `pr`: the workflows offered on pull requests (LeafDiff), instead of those offered in Tracket
     #[serde(rename = "for")]
     for_: Option<String>,
 }

@@ -149,7 +149,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (workflow_id, key)
     );
     "#,
-    // 11: a GitHub pull request as what a run works on (Difflet): its key (`owner/name#412`) to find its runs,
+    // 11: a GitHub pull request as what a run works on (LeafDiff): its key (`owner/name#412`) to find its runs,
     // and the whole of it as JSON
     r#"
     ALTER TABLE runs ADD COLUMN pr_key TEXT;
@@ -176,7 +176,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX findings_by_run ON findings (run_id, id);
     CREATE INDEX findings_by_job ON findings (job_id);
     "#,
-    // 13: questions, a quick read-only exchange with an agent outside any run (Difflet's "Explain"), and their
+    // 13: questions, a quick read-only exchange with an agent outside any run (LeafDiff's "Explain"), and their
     // turns: the first question and each follow-up, with its answer
     r#"
     CREATE TABLE questions (

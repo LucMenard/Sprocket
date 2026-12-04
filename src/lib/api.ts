@@ -69,7 +69,7 @@ export interface WorkflowDraft {
   name: string
   description: string
   offerInTracket: boolean
-  /** Offered in Difflet, on a pull request; steps read it as `{{ pr.number }}` and so on */
+  /** Offered in LeafDiff, on a pull request; steps read it as `{{ pr.number }}` and so on */
   offerForPullRequests: boolean
   /** Runs what someone asks in words (Tracket's "Ask an agent"), read as `{{ request }}` */
   forRequests: boolean
@@ -263,7 +263,7 @@ export interface Finding {
   at: string
 }
 
-/** A pull request a run works on, instead of a ticket (started by Difflet): on github.com, a GitHub Enterprise host, or
+/** A pull request a run works on, instead of a ticket (started by LeafDiff): on github.com, a GitHub Enterprise host, or
  * a GitLab (a merge request) */
 export interface PullRequest {
   /** `owner/name`, or `group/sub/project` on GitLab */

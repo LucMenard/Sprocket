@@ -1,5 +1,5 @@
 name: Review a pull request
-description: Reviews a GitHub pull request for bugs and security holes, reports each finding on the line it is about, and sums it up. Changes nothing. Difflet starts it.
+description: Reviews a GitHub pull request for bugs and security holes, reports each finding on the line it is about, and sums it up. Changes nothing. LeafDiff starts it.
 offerForPullRequests: true
 maxParallelRuns: 3
 steps:

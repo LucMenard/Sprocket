@@ -34,7 +34,7 @@ pub struct FileWorkflow {
     pub description: String,
     #[serde(default)]
     pub offer_in_tracket: bool,
-    /// Offered in Difflet: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
+    /// Offered in LeafDiff: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
     #[serde(default, skip_serializing_if = "is_no")]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words (Tracket's "Ask an agent"): its steps read it as `{{ request }}`
@@ -598,7 +598,7 @@ pub struct Workflow {
     pub name: String,
     pub description: String,
     pub offer_in_tracket: bool,
-    /// Offered in Difflet, on a pull request
+    /// Offered in LeafDiff, on a pull request
     #[serde(default)]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words
@@ -628,7 +628,7 @@ pub struct Workflow {
 
 impl Workflow {
     /// Whether Tracket lists it: a workflow offered there, or one that runs what someone asks (its "Ask an agent").
-    /// One that runs what is asked on a pull request is Difflet's (its Fix), and not Tracket's unless offered there too.
+    /// One that runs what is asked on a pull request is LeafDiff's (its Fix), and not Tracket's unless offered there too.
     pub fn offered_in_tracket(&self) -> bool {
         self.offer_in_tracket || (self.for_requests && !self.offer_for_pull_requests)
     }
@@ -1469,7 +1469,7 @@ board: false").contains("board"));
         let ids: Vec<_> = first.workflows.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "fix-a-pull-request", "review-a-change", "review-a-pull-request"]);
         assert!(first.workflows[0].for_requests);
-        // What Tracket lists: its own, and "Ask an agent"; not what runs what Difflet asks on a pull request
+        // What Tracket lists: its own, and "Ask an agent"; not what runs what LeafDiff asks on a pull request
         let in_tracket: Vec<_> = first.workflows.iter().filter(|w| w.offered_in_tracket()).map(|w| w.id.as_str()).collect();
         assert_eq!(in_tracket, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change"]);
         let fix = first.workflows.iter().find(|w| w.id == "fix-a-pull-request").unwrap();
