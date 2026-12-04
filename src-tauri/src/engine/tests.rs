@@ -341,6 +341,35 @@ limits:
 }
 
 #[test]
+fn a_run_spends_no_more_than_its_budget() {
+    let w = world();
+    // No budget: Claude Code's own
+    let first = w.start();
+    assert_eq!(w.spec_of(&w.last_start().0).limits, None);
+    w.engine.cancel_run(&first.id, "you").unwrap();
+    // $0.80 a run: the plan costs $0.50, so the build may spend what is left
+    w.engine.set_run_budget(Some(0.8));
+    let run = w.start();
+    let (plan, _) = w.last_start();
+    assert_eq!(w.spec_of(&plan).limits.unwrap().budget_usd, Some(0.8));
+    w.end(&plan, "1. change foo");
+    w.engine.decide(&w.run(&run.id).approvals[0].id, true, None, "Luc").unwrap();
+    let (build, _) = w.last_start();
+    let left = w.spec_of(&build).limits.unwrap().budget_usd.unwrap();
+    assert!((left - 0.3).abs() < 1e-9, "{left}");
+    w.engine.cancel_run(&run.id, "you").unwrap();
+    // $0.50 a run: nothing left for the build, which fails saying so
+    w.engine.set_run_budget(Some(0.5));
+    let run = w.start();
+    let (plan, _) = w.last_start();
+    w.end(&plan, "1. change foo");
+    w.engine.decide(&w.run(&run.id).approvals[0].id, true, None, "Luc").unwrap();
+    let run = w.run(&run.id);
+    assert_eq!(run.state, "failed");
+    assert!(run.jobs.last().unwrap().error.as_deref().unwrap().contains("budget of $0.50"));
+}
+
+#[test]
 fn a_run_still_going_never_drops_off_the_list() {
     let w = world();
     // The oldest run still works; 100 newer ones have ended
