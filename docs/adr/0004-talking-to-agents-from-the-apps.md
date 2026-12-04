@@ -1,6 +1,6 @@
 # 0004: Tracket and LeafDiff talk to agents through what Sprocket already has
 
-Date: 2026-12-04. Status: proposed.
+Date: 2026-12-04. Status: accepted; the three endpoints and the event are built.
 
 ## Context
 
@@ -41,12 +41,13 @@ Add no conversation resource. Map the two intents to the two mechanisms that exi
    message or a step that is not an agent, 409 when the agent host is down or the session never started.
 2. `GET /v1/jobs/{id}/transcript?after=<seq>`. The raw messages (`job_messages`) are the Agent SDK's own JSON, so each
    app would have to read them. This returns a small projection instead: `{seq, at, role, text}` with `role` one of
-   `agent`, `tool` (one line, such as `Bash · git diff`) or `you`, plus `working: bool` for the indicator. `after`
+   `agent`, `tool` (one line, such as `Bash · git diff`) or `you`, plus `working` (`working`, `waiting` or `idle`) for the indicator. `after`
    returns only what is new. The chat jobs of an ended step are joined to its transcript, in order, so the app sees
    one conversation per agent.
-3. A `job.said` event on the event stream (`events.rs`), carrying `{jobId, runId, seq}` and no
-   text. The app then asks for `transcript?after=`. Agent messages come by the dozen, so the stream does not carry
-   them and does not send one event per message: at most one per job per second, coalesced like the other events.
+3. A `job.said` event on the event stream (`events.rs`), carrying `{jobId, runId}` and no text. The app then asks
+   for `transcript?after=` with the last `seq` it has. Agent messages come by the dozen, so the stream does not carry
+   them and does not send one event per message: at most one per connection per second, with a last one after the
+   second, and one more when the agent stops. Per connection, not per job, to keep the throttle to a single timer.
 4. `by` on `say`, written to the activity log and shown on the message, as `by` already is on notes and decisions.
 
 Tracket lists the agents from the run it already has: jobs of kind `agent` or `action` that are not superseded and
@@ -75,10 +76,11 @@ have a session (`hasSession`). Nothing new is needed for the list.
 
 ## Open questions
 
-- Whether the agent host echoes a person's message into a live step's transcript the way `start_chat` does for a chat.
-  If it does not, `say` must store it, or the "you" line is missing until the next agent turn. Check in
-  `agent-host/src/jobs.ts` (`say`) before building the projection.
-- A message sent while the step is waiting on a tool ask: the agent only reads it after the ask is answered. The
-  board should say "waiting for your decision" rather than "working". `working` needs three values, not a boolean.
 - Whether Tracket should show the chat for steps of a finished run at all. Talk allows it for a step's own agent; the
   board only shows it on a run that is going.
+
+Settled while building:
+
+- The agent host does echo a person's message into a live step's transcript (`Jobs.say` sends it back as a `job.message`
+  marked `you`), so `say` stores nothing itself and the "you" line appears with the agent's next turn at the latest.
+- A step waiting on a tool ask reports `waiting`, so the board can say "waiting for your decision" rather than "working".

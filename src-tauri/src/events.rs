@@ -6,7 +6,10 @@
 //! sees the latest one.
 //!
 //! Events: `snapshot` (once, first: everything pending and every run's state), `approval.created`,
-//! `approval.changed` (held for undo, or taken back), `approval.decided` (approved, rejected or expired), `run.changed` (a run started or its state changed).
+//! `approval.changed` (held for undo, or taken back), `approval.decided` (approved, rejected or expired), `run.changed` (a run started or its state changed),
+//! `job.said` (an agent's conversation has something new: `{jobId, runId}`, no text; the app asks for
+//! `GET /v1/jobs/{id}/transcript?after=`. It is a hint, so it is sent at most once a second, and once more when the
+//! agent stops).
 
 use std::collections::BTreeMap;
 
@@ -30,6 +33,8 @@ pub struct RunState {
 pub struct Picture {
     pub approvals: BTreeMap<String, PendingApproval>,
     pub runs: BTreeMap<String, RunState>,
+    /// For each agent working now (or in a chat): its run and how many messages it has
+    pub said: BTreeMap<String, (String, i64)>,
 }
 
 impl Picture {
@@ -37,7 +42,13 @@ impl Picture {
         Self {
             approvals: approvals.into_iter().map(|a| (a.approval.id.clone(), a)).collect(),
             runs: runs.into_iter().map(|r| (r.id.clone(), r)).collect(),
+            said: BTreeMap::new(),
         }
+    }
+
+    pub fn with_said(mut self, said: Vec<(String, String, i64)>) -> Self {
+        self.said = said.into_iter().map(|(job, run, n)| (job, (run, n))).collect();
+        self
     }
 
     /// The first thing a connection gets: everything as it is now.
@@ -70,6 +81,17 @@ pub fn diff(before: &Picture, after: &Picture, state_of: impl Fn(&str) -> Option
     for (id, run) in &after.runs {
         if before.runs.get(id) != Some(run) {
             events.push(("run.changed", json!(run)));
+        }
+    }
+    // More said since the last look, or an agent that stopped (what it said last has not been announced)
+    for (job, (run, n)) in &after.said {
+        if before.said.get(job).map(|(_, was)| was) != Some(n) {
+            events.push(("job.said", json!({ "jobId": job, "runId": run })));
+        }
+    }
+    for (job, (run, _)) in &before.said {
+        if !after.said.contains_key(job) {
+            events.push(("job.said", json!({ "jobId": job, "runId": run })));
         }
     }
     events
@@ -129,6 +151,19 @@ mod tests {
         assert_eq!(names(&held_events), ["approval.changed"]);
         assert_eq!(held_events[0].1["held"]["decision"], "approve");
         assert_eq!(names(&diff(&b, &a, |_| None)), ["approval.changed"]);
+    }
+
+    #[test]
+    fn new_messages_and_an_agent_that_stopped_are_job_said_without_text() {
+        let talking = |n| Picture::new(vec![], vec![]).with_said(vec![("j1".into(), "r1".into(), n)]);
+        let events = diff(&talking(3), &talking(5), |_| None);
+        assert_eq!(names(&events), ["job.said"]);
+        assert_eq!(events[0].1, json!({"jobId": "j1", "runId": "r1"}));
+        assert!(diff(&talking(5), &talking(5), |_| None).is_empty());
+        // Gone from the picture: it ended, and its last words were not announced yet
+        assert_eq!(names(&diff(&talking(5), &Picture::new(vec![], vec![]), |_| None)), ["job.said"]);
+        // Starting to talk
+        assert_eq!(names(&diff(&Picture::new(vec![], vec![]), &talking(1), |_| None)), ["job.said"]);
     }
 
     #[test]

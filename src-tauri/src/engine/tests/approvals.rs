@@ -211,3 +211,115 @@ fn a_held_decision_does_not_survive_a_restart() {
     let still_held: i64 = w.engine.db.0.lock().unwrap().query_row("SELECT count(*) FROM approvals WHERE hold_until IS NOT NULL", [], |r| r.get(0)).unwrap();
     assert_eq!(still_held, 0);
 }
+
+// ---- Talking to an agent from an app: say, transcript ----
+
+fn said_to(w: &World, job: &str) -> Vec<String> {
+    w.fake
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|m| match m {
+            CoreMessage::JobSay { job_id, text } if job_id == job => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn activity_details(w: &World, what: &str) -> Vec<String> {
+    w.engine.activity(50).unwrap().into_iter().filter(|a| a.what == what).map(|a| a.detail.unwrap_or_default()).collect()
+}
+
+#[test]
+fn an_app_can_talk_to_a_working_agent_and_the_log_says_who() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    w.engine.say_from_app(&job, "  Why that file?  ", "Luc").unwrap();
+    assert_eq!(said_to(&w, &job), ["Why that file?"]);
+    assert_eq!(activity_details(&w, "talk.said"), ["Luc: Why that file?"]);
+    assert_eq!(w.engine.say_from_app(&job, "   ", "Luc").unwrap_err().kind, "invalid");
+    assert_eq!(w.engine.say_from_app("nope", "hi", "Luc").unwrap_err().kind, "notFound");
+}
+
+#[test]
+fn nobody_can_talk_to_the_agent_of_a_pull_request_from_an_app() {
+    let w = world();
+    super::pull_requests::start_review(&w);
+    let (job, _) = w.last_start();
+    assert_eq!(w.engine.say_from_app(&job, "Change it", "LeafDiff").unwrap_err().kind, "invalid");
+    assert!(said_to(&w, &job).is_empty());
+    // Sprocket's own screens still can
+    w.engine.say_to_job(&job, "Why?").unwrap();
+    assert_eq!(said_to(&w, &job), ["Why?"]);
+}
+
+#[test]
+fn the_transcript_is_numbered_and_after_gives_only_what_is_new() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "job.message", "jobId": job, "message": {"type": "assistant", "message": {"content": [
+        {"type": "text", "text": "Reading the code."},
+        {"type": "tool_use", "id": "t1", "name": "Grep", "input": {"pattern": "fn main"}}
+    ]}}}));
+    w.host(json!({"type": "job.message", "jobId": job, "message": {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]}}}));
+    w.engine.say_from_app(&job, "Stop at the parser", "Luc").unwrap();
+    // The host echoes a live message into the transcript
+    w.host(json!({"type": "job.message", "jobId": job, "message": {"type": "user", "sprocket": "you", "message": {"role": "user", "content": "Stop at the parser"}}}));
+
+    let t = w.engine.transcript(&job, 0).unwrap();
+    let seen: Vec<_> = t.lines.iter().map(|l| (l.seq, l.role, l.text.as_str())).collect();
+    assert_eq!(seen, [(1, "agent", "Reading the code."), (2, "tool", "Grep · fn main"), (3, "you", "Stop at the parser")]);
+    assert_eq!(t.working, "working");
+    assert_eq!(w.engine.transcript(&job, 2).unwrap().lines.len(), 1);
+    assert!(w.engine.transcript(&job, 3).unwrap().lines.is_empty());
+    assert_eq!(w.engine.transcript("nope", 0).unwrap_err().kind, "notFound");
+}
+
+#[test]
+fn an_agent_waiting_for_a_decision_is_waiting_and_an_ended_one_is_idle() {
+    let w = world();
+    w.start();
+    let (job, _) = w.last_start();
+    ask(&w, &job, "ask-1", "ls");
+    assert_eq!(w.engine.transcript(&job, 0).unwrap().working, "waiting");
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    w.engine.decide(&id, true, None, "Luc").unwrap();
+    assert_eq!(w.engine.transcript(&job, 0).unwrap().working, "working");
+    w.end(&job, "done");
+    assert_eq!(w.engine.transcript(&job, 0).unwrap().working, "idle");
+}
+
+#[test]
+fn a_chat_after_the_step_ended_joins_the_steps_conversation() {
+    let w = world();
+    let run = w.start();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "job.started", "jobId": job, "sdkSessionId": "sess-1"}));
+    w.host(json!({"type": "job.message", "jobId": job, "message": {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}}}));
+    w.end(&job, "done");
+    w.engine.say_from_app(&job, "And the tests?", "Luc").unwrap();
+    let chat = w
+        .fake
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|m| match m {
+            CoreMessage::JobResume { job_id, .. } => Some(job_id.clone()),
+            _ => None,
+        })
+        .expect("a chat resumes the session");
+    w.host(json!({"type": "job.message", "jobId": chat, "message": {"type": "assistant", "message": {"content": [{"type": "text", "text": "Passing."}]}}}));
+
+    // Asked through the step or through its chat, it is the same conversation
+    for id in [&job, &chat] {
+        let t = w.engine.transcript(id, 0).unwrap();
+        assert_eq!((t.job_id.as_str(), t.run_id.as_str()), (job.as_str(), run.id.as_str()));
+        let texts: Vec<_> = t.lines.iter().map(|l| (l.role, l.text.as_str())).collect();
+        assert_eq!(texts, [("agent", "Done."), ("you", "And the tests?"), ("agent", "Passing.")]);
+        assert_eq!(t.working, "working");
+    }
+}

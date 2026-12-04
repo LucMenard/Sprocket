@@ -25,7 +25,8 @@ fn short(text: &str) -> String {
 }
 
 /// A person's message to the agent of a job: into its session while it works, a chat on its session once it's over.
-pub fn say(conn: &Connection, job_id: &str, text: &str, out: &mut Out) -> Result<()> {
+/// `by` is who wrote it, when the message came from an app; the activity log says so.
+pub fn say(conn: &Connection, job_id: &str, text: &str, by: Option<&str>, out: &mut Out) -> Result<()> {
     let text = text.trim();
     if text.is_empty() {
         return Err(AppError::new("invalid", "Write something to send"));
@@ -43,12 +44,12 @@ pub fn say(conn: &Connection, job_id: &str, text: &str, out: &mut Out) -> Result
     // A chat goes on the step's job, not on an earlier chat
     let root = if j.kind == "chat" { parent(conn, &j)? } else { j };
     if is_active(&root.state) {
-        return send(conn, &root, text, out);
+        return send(conn, &root, text, by, out);
     }
     if let Some(chat) = active_chat(conn, &root.id)? {
-        return send(conn, &chat, text, out);
+        return send(conn, &chat, text, by, out);
     }
-    start_chat(conn, &root, text, out)
+    start_chat(conn, &root, text, by, out)
 }
 
 /// The host got a message for a job that had ended meanwhile: it becomes a chat.
@@ -56,8 +57,8 @@ pub fn on_missed(conn: &Connection, job_id: &str, text: &str, out: &mut Out) -> 
     let Some(j) = job(conn, job_id)? else { return Ok(()) };
     let root = if j.kind == "chat" { parent(conn, &j)? } else { j };
     let started = match active_chat(conn, &root.id)? {
-        Some(chat) => send(conn, &chat, text, out),
-        None => start_chat(conn, &root, text, out),
+        Some(chat) => send(conn, &chat, text, None, out),
+        None => start_chat(conn, &root, text, None, out),
     };
     if let Err(e) = started {
         activity(conn, &root.run_id, Some(&root.id), "talk.failed", &e.message)?;
@@ -83,13 +84,21 @@ fn active_chat(conn: &Connection, root: &str) -> Result<Option<Job>> {
     id.map(|id| job(conn, &id)).transpose().map(Option::flatten)
 }
 
-fn send(conn: &Connection, j: &Job, text: &str, out: &mut Out) -> Result<()> {
+/// What the activity log says of a message: the start of it, and who wrote it when that is known.
+fn logged(text: &str, by: Option<&str>) -> String {
+    match by {
+        Some(by) => format!("{by}: {}", short(text)),
+        None => short(text),
+    }
+}
+
+fn send(conn: &Connection, j: &Job, text: &str, by: Option<&str>, out: &mut Out) -> Result<()> {
     out.messages.push(CoreMessage::JobSay { job_id: j.id.clone(), text: text.to_string() });
-    activity(conn, &j.run_id, Some(&j.id), "talk.said", &short(text))
+    activity(conn, &j.run_id, Some(&j.id), "talk.said", &logged(text, by))
 }
 
 /// Resumes the step's session (as its latest chat left it) with the person's message, as a chat job.
-fn start_chat(conn: &Connection, root: &Job, text: &str, out: &mut Out) -> Result<()> {
+fn start_chat(conn: &Connection, root: &Job, text: &str, by: Option<&str>, out: &mut Out) -> Result<()> {
     if !matches!(root.kind.as_str(), "agent" | "action") {
         return Err(AppError::new("conflict", "This agent's session is over: only a step's own agent can be talked to afterwards"));
     }
@@ -124,7 +133,7 @@ fn start_chat(conn: &Connection, root: &Job, text: &str, out: &mut Out) -> Resul
         &format!("INSERT INTO messages (job_id, seq, body, at) VALUES (?1, 1, ?2, {NOW})"),
         params![id, shown.to_string()],
     )?;
-    activity(conn, &run.id, Some(&root.id), "talk.said", &short(text))?;
+    activity(conn, &run.id, Some(&root.id), "talk.said", &logged(text, by))?;
     let prompt = format!(
         "Your step is over and the workflow has moved on without waiting. The person running it now writes to you \
          about it. Answer them; change files only if they ask you to.\n\n{text}"

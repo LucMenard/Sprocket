@@ -89,6 +89,9 @@ impl engine::Sink for LiveSink {
         // Nobody listening is no error
         let _ = self.events.send(());
     }
+    fn said(&self) {
+        let _ = self.events.send(());
+    }
 }
 
 fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {

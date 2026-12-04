@@ -251,21 +251,42 @@ async fn events(State(ctx): State<Arc<Ctx>>) -> Response {
     let (name, data) = first.snapshot();
     let hello = Event::default().event(name).data(data.to_string());
 
-    let stream = futures_util::stream::unfold((ctx, wake, first, vec![hello]), |(ctx, mut wake, mut seen, mut queue)| async move {
+    // Agents' messages come by the dozen: `job.said` goes out at most once a second (and the last one, after the
+    // second), while everything else goes at once. `hold` is when the next `job.said` may go.
+    let stream = futures_util::stream::unfold((ctx, wake, first, vec![hello], None::<tokio::time::Instant>), |(ctx, mut wake, mut seen, mut queue, mut hold)| async move {
         loop {
             if !queue.is_empty() {
                 let event = queue.remove(0);
-                return Some((Ok::<_, std::convert::Infallible>(event), (ctx, wake, seen, queue)));
+                return Some((Ok::<_, std::convert::Infallible>(event), (ctx, wake, seen, queue, hold)));
             }
-            match wake.recv().await {
-                Ok(()) | Err(RecvError::Lagged(_)) => {}
-                Err(RecvError::Closed) => return None,
+            let woke = match hold {
+                Some(until) => tokio::time::timeout_at(until, wake.recv()).await.ok(),
+                None => Some(wake.recv().await),
+            };
+            if let Some(Err(RecvError::Closed)) = woke {
+                return None;
             }
-            let Ok(now) = ctx.engine.picture() else { continue };
-            for (name, data) in crate::events::diff(&seen, &now, |id| ctx.engine.approval_state(id)) {
-                queue.push(Event::default().event(name).data(data.to_string()));
+            let Ok(mut now) = ctx.engine.picture() else { continue };
+            let mut events = crate::events::diff(&seen, &now, |id| ctx.engine.approval_state(id));
+            let said = events.iter().any(|(name, _)| *name == "job.said");
+            let may = hold.map_or(true, |until| tokio::time::Instant::now() >= until);
+            if said && !may {
+                // Not yet: what was said stays owed, because `seen` keeps the old counts
+                events.retain(|(name, _)| *name != "job.said");
+                now.said = seen.said.clone();
+            } else {
+                hold = if said {
+                    Some(tokio::time::Instant::now() + std::time::Duration::from_secs(1))
+                } else if may {
+                    None
+                } else {
+                    hold
+                };
             }
             seen = now;
+            for (name, data) in events {
+                queue.push(Event::default().event(name).data(data.to_string()));
+            }
         }
     });
     Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
@@ -318,6 +339,29 @@ async fn stop_job(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q):
     respond(ctx.engine.stop_job(&id, &by).map(|()| json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct Say {
+    text: String,
+    /// Who wrote it, as the app knows them
+    by: Option<String>,
+}
+
+/// A message to the agent of a step (see ADR 0004). 409 when the agent host is down or the step never started.
+async fn say(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(s): Json<Say>) -> Response {
+    let by = s.by.unwrap_or_else(|| "Tracket".into());
+    respond(ctx.engine.say_from_app(&id, &s.text, &by).map(|()| json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: Option<i64>,
+}
+
+/// The conversation with a step's agent; `?after=<seq>` for what came since the last line the app has.
+async fn transcript(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Query<After>) -> Response {
+    respond(ctx.engine.transcript(&id, q.after.unwrap_or(0)))
+}
+
 async fn retry(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
     respond(ctx.engine.retry_job(&id).map(|()| json!({ "ok": true })))
 }
@@ -339,6 +383,8 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/runs/{id}/findings", get(run_findings))
         .route("/v1/jobs/{id}/retry", post(retry))
         .route("/v1/jobs/{id}/stop", post(stop_job))
+        .route("/v1/jobs/{id}/say", post(say))
+        .route("/v1/jobs/{id}/transcript", get(transcript))
         .route("/v1/approvals", get(pending_approvals))
         .route("/v1/events", get(events))
         .route("/v1/approvals/{id}", post(decide))

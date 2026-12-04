@@ -172,3 +172,9 @@ fn always_allow_is_never_remembered_on_a_pull_request() {
     w.host(json!({"type": "tool.ask", "askId": "a2", "jobId": job, "toolName": "Bash", "input": {"command": "ls"}}));
     assert_eq!(w.engine.pending_approvals().unwrap().len(), 1, "it asks again");
 }
+
+/// A review of a pull request is running (its first job is the last one started).
+pub(super) fn start_review(w: &World) {
+    with_review(w);
+    start(w, "review-pr", None, Some(pr())).unwrap();
+}

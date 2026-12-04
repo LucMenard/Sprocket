@@ -18,6 +18,7 @@ mod team;
 mod signals;
 mod steps;
 mod talk;
+mod transcript;
 pub mod triggers;
 mod views;
 pub use views::RUNS_SHOWN;
@@ -53,6 +54,8 @@ pub trait Sink: Send + Sync {
     fn host_ready(&self) -> bool;
     /// Runs changed: the UI reloads them
     fn changed(&self);
+    /// An agent said something: only the event stream hears of it (the UI polls a running transcript)
+    fn said(&self) {}
 }
 
 /// What the agent host tells the engine.
@@ -401,7 +404,7 @@ impl Engine {
     /// The picture the event stream compares: the pending approvals and every run's state, read together.
     pub fn picture(&self) -> Result<crate::events::Picture> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(crate::events::Picture::new(approvals::pending(&conn)?, approvals::run_states(&conn)?))
+        Ok(crate::events::Picture::new(approvals::pending(&conn)?, approvals::run_states(&conn)?).with_said(transcript::active_counts(&conn)?))
     }
 
     /// How an approval ended, for the event stream.
@@ -475,7 +478,25 @@ impl Engine {
     /// A message from you to the agent of a step: read at its next turn while it works, or a chat on its session
     /// once it has ended. The run never waits for it.
     pub fn say_to_job(&self, job_id: &str, text: &str) -> Result<()> {
-        self.change(|conn, out| talk::say(conn, job_id, text, out))
+        self.change(|conn, out| talk::say(conn, job_id, text, None, out))
+    }
+
+    /// A message from an app (over the local API). Never on a pull request's run: those agents read someone else's
+    /// code and nothing but reading runs there without asking, so an app asks questions instead.
+    pub fn say_from_app(&self, job_id: &str, text: &str, by: &str) -> Result<()> {
+        self.change(|conn, out| {
+            let j = steps::job(conn, job_id)?.ok_or_else(|| AppError::new("notFound", "No such job"))?;
+            if load_run(conn, &j.run_id)?.pr_key.is_some() {
+                return Err(AppError::new("invalid", "An agent reviewing a pull request can't be talked to from here: ask a question instead"));
+            }
+            talk::say(conn, job_id, text, Some(by), out)
+        })
+    }
+
+    /// The conversation with a step's agent, from line `after` on.
+    pub fn transcript(&self, job_id: &str, after: i64) -> Result<transcript::Transcript> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        transcript::project(&conn, job_id, after)
     }
 
     pub fn on_host(&self, event: HostEvent) {
@@ -496,6 +517,9 @@ impl Engine {
         });
         if let Err(e) = result {
             log::warn!("engine: {}", e.message);
+        }
+        if !notify {
+            self.sink.said();
         }
     }
 
