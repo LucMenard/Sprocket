@@ -364,7 +364,9 @@ so a hand edit in between belongs to neither side. The app shows the numbers and
 | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy}` → run | Starting a run |
 | `GET /v1/runs?ticket=SIS-244` | Runs for a ticket, latest first, with stages, jobs, agent states and pending approvals | The Agents section on the ticket |
 | `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | LeafDiff (see below) |
-| `POST /v1/approvals/{id}` | `{decision: approve or reject, reason}` | Approve / Reject on the ticket |
+| `POST /v1/approvals/{id}` | `{decision: approve or reject, reason, by, scope?: once or always}`. `always` on an approved tool ask also stores a rule for that step of that workflow (Bash: the command's first two words and `*`, never a chained command; other tools: exactly that input). Nothing is remembered on a pull request. Answers `{ok, rule}` | Approve / Reject on the ticket; Allow once / Always in LeafDiff |
+| `GET /v1/approvals` | Every pending approval of every run, oldest first, each with its run, workflow, step and ticket or pull request | LeafDiff's Requests screen, the count in Tracket and LeafDiff |
+| `GET /v1/approval-rules`, `DELETE /v1/approval-rules/{id}` | What "always" remembered; remove one so it asks again | Review and revoke |
 | `POST /v1/runs/{id}/cancel`, `POST /v1/jobs/{id}/retry` | Stop a run, retry a failed job | Run actions |
 
 - **Worktree.** `folder` is the worktree Tracket already makes with Start working (`create_worktree`). Tracket keeps

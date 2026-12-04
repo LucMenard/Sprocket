@@ -1318,6 +1318,14 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
             if !is_active(&j.state) {
                 return Ok(());
             }
+            // Allowed always by someone, for this step of this workflow: answered without asking again
+            // Never on a pull request: there nothing but reading runs without asking, whatever a rule says
+            let (workflow_id, pr_key) = conn.query_row("SELECT workflow_id, pr_key FROM runs WHERE id = ?1", [&j.run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+            if pr_key.is_none() && super::approvals::allows(conn, &workflow_id, j.step_id.trim_end_matches("~you"), &tool_name, &input)? {
+                out.messages.push(CoreMessage::ToolAnswer { ask_id, behavior: crate::host::protocol::Behavior::Allow, message: None });
+                activity(conn, &j.run_id, Some(&job_id), "tool.auto", &tool_name)?;
+                return Ok(());
+            }
             conn.execute(
                 &format!(
                     "INSERT INTO approvals (id, kind, run_id, job_id, summary, state, ask_id, tool_name, input, created_at)

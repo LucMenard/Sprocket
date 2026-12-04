@@ -7,6 +7,7 @@
 //! All state is in SQLite and every change also writes an activity row, so the app can restart
 //! (or the host crash) without losing track: gates survive, running jobs come back Interrupted.
 
+mod approvals;
 mod board;
 mod colleagues;
 mod findings;
@@ -33,6 +34,7 @@ use crate::error::{AppError, Result};
 use crate::host::protocol::{Behavior, CoreMessage, HostMessage};
 use crate::workflow::{self, Workflow};
 use steps::{load_run, Ended, Out};
+pub use approvals::{PendingApproval, RuleView};
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
@@ -282,7 +284,18 @@ impl Engine {
 
     /// Approve or reject a pending gate or tool ask.
     pub fn decide(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str) -> Result<()> {
+        self.decide_with(approval_id, approve, reason, by, false).map(|_| ())
+    }
+
+    /// Like `decide`; `always` also remembers an approved tool ask as a rule, so the same ask is answered by itself
+    /// next time. Returns the rule, or None when nothing was remembered (a gate, a rejection, or an ask too open
+    /// to remember).
+    pub fn decide_with(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool) -> Result<Option<RuleView>> {
+        if always && !approve {
+            return Err(AppError::new("invalid", "Only an approval can be remembered as always"));
+        }
         self.change(|conn, out| {
+            let rule = if always { approvals::remember(conn, approval_id, by)? } else { None };
             let row: Option<(String, String, Option<String>, Option<String>)> = conn
                 .query_row(
                     "SELECT kind, run_id, job_id, ask_id FROM approvals WHERE id = ?1 AND state = 'pending'",
@@ -308,7 +321,8 @@ impl Engine {
                     message: reason,
                 });
                 conn.execute("UPDATE jobs SET state = 'running' WHERE id = ?1 AND state = 'waiting'", [&job_id])?;
-                return steps::refresh_waiting(conn, &run_id);
+                steps::refresh_waiting(conn, &run_id)?;
+                return Ok(rule);
             }
 
             // A run stopped elsewhere (an interrupted loop item) can't go on from here: resume it first.
@@ -321,7 +335,8 @@ impl Engine {
             if gate.kind == "team" {
                 // A team stopped at a limit: go on, or fail the step
                 team::decide_limit(conn, &run, &gate, approve, out)?;
-                return steps::drive(conn, &run_id, out);
+                steps::drive(conn, &run_id, out)?;
+                return Ok(rule);
             }
             if approve {
                 steps::end_job(conn, &job_id, Ended { output: reason.as_deref(), ..Ended::new("done") })?;
@@ -331,8 +346,26 @@ impl Engine {
                 let feedback = reason.unwrap_or_else(|| "Rejected without a reason".into());
                 steps::send_back(conn, &run, &gate, feedback, out)?;
             }
-            steps::drive(conn, &run_id, out)
+            steps::drive(conn, &run_id, out)?;
+            Ok(rule)
         })
+    }
+
+    /// Every pending approval of every run, oldest first.
+    pub fn pending_approvals(&self) -> Result<Vec<PendingApproval>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::pending(&conn)
+    }
+
+    /// What "always allow" remembered.
+    pub fn approval_rules(&self) -> Result<Vec<RuleView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::rules(&conn)
+    }
+
+    pub fn remove_approval_rule(&self, id: i64) -> Result<()> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::remove(&conn, id)
     }
 
     /// A person's note on a run's board, for everyone or for someone (`to`: a step or an agent type).

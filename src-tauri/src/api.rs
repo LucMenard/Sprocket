@@ -201,6 +201,8 @@ struct Decision {
     reason: Option<String>,
     /// Who decided, as Tracket knows them
     by: Option<String>,
+    /// `once` (the default) or `always`: remember an approved tool ask as a rule for that agent
+    scope: Option<String>,
 }
 
 async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Json<Decision>) -> Response {
@@ -209,8 +211,26 @@ async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Js
         "reject" => false,
         _ => return error(StatusCode::BAD_REQUEST, "`decision` must be approve or reject"),
     };
+    let always = match d.scope.as_deref() {
+        None | Some("once") => false,
+        Some("always") => true,
+        Some(_) => return error(StatusCode::BAD_REQUEST, "`scope` must be once or always"),
+    };
     let by = d.by.unwrap_or_else(|| "Tracket".into());
-    respond(ctx.engine.decide(&id, approve, d.reason, &by).map(|()| json!({ "ok": true })))
+    respond(ctx.engine.decide_with(&id, approve, d.reason, &by, always).map(|rule| json!({ "ok": true, "rule": rule })))
+}
+
+/// Every pending approval of every run, oldest first: one list for a Requests screen or a badge.
+async fn pending_approvals(State(ctx): State<Arc<Ctx>>) -> Response {
+    respond(ctx.engine.pending_approvals().map(|approvals| json!({ "approvals": approvals })))
+}
+
+async fn approval_rules(State(ctx): State<Arc<Ctx>>) -> Response {
+    respond(ctx.engine.approval_rules().map(|rules| json!({ "rules": rules })))
+}
+
+async fn remove_approval_rule(State(ctx): State<Arc<Ctx>>, Path(id): Path<i64>) -> Response {
+    respond(ctx.engine.remove_approval_rule(id).map(|()| json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -273,7 +293,10 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/runs/{id}/findings", get(run_findings))
         .route("/v1/jobs/{id}/retry", post(retry))
         .route("/v1/jobs/{id}/stop", post(stop_job))
+        .route("/v1/approvals", get(pending_approvals))
         .route("/v1/approvals/{id}", post(decide))
+        .route("/v1/approval-rules", get(approval_rules))
+        .route("/v1/approval-rules/{id}", axum::routing::delete(remove_approval_rule))
         .layer(middleware::from_fn_with_state(ctx.clone(), require_token))
         .with_state(ctx)
 }
