@@ -225,6 +225,41 @@ async fn pending_approvals(State(ctx): State<Arc<Ctx>>) -> Response {
     respond(ctx.engine.pending_approvals().map(|approvals| json!({ "approvals": approvals })))
 }
 
+/// Server-sent events: a `snapshot` first, then what changed (see `events.rs`). It is behind the same bearer token,
+/// so a browser's EventSource (no headers) can't use it; the apps read it from their own side.
+async fn events(State(ctx): State<Arc<Ctx>>) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    use tokio::sync::broadcast::error::RecvError;
+
+    // Listen before looking, so a change between the two is not lost
+    let wake = ctx.events.subscribe();
+    let first = match ctx.engine.picture() {
+        Ok(p) => p,
+        Err(e) => return from_app(e),
+    };
+    let (name, data) = first.snapshot();
+    let hello = Event::default().event(name).data(data.to_string());
+
+    let stream = futures_util::stream::unfold((ctx, wake, first, vec![hello]), |(ctx, mut wake, mut seen, mut queue)| async move {
+        loop {
+            if !queue.is_empty() {
+                let event = queue.remove(0);
+                return Some((Ok::<_, std::convert::Infallible>(event), (ctx, wake, seen, queue)));
+            }
+            match wake.recv().await {
+                Ok(()) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return None,
+            }
+            let Ok(now) = ctx.engine.picture() else { continue };
+            for (name, data) in crate::events::diff(&seen, &now, |id| ctx.engine.approval_state(id)) {
+                queue.push(Event::default().event(name).data(data.to_string()));
+            }
+            seen = now;
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
+}
+
 async fn approval_rules(State(ctx): State<Arc<Ctx>>) -> Response {
     respond(ctx.engine.approval_rules().map(|rules| json!({ "rules": rules })))
 }
@@ -294,6 +329,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/jobs/{id}/retry", post(retry))
         .route("/v1/jobs/{id}/stop", post(stop_job))
         .route("/v1/approvals", get(pending_approvals))
+        .route("/v1/events", get(events))
         .route("/v1/approvals/{id}", post(decide))
         .route("/v1/approval-rules", get(approval_rules))
         .route("/v1/approval-rules/{id}", axum::routing::delete(remove_approval_rule))

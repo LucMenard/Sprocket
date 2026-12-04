@@ -5,6 +5,7 @@ mod commands;
 mod db;
 mod engine;
 mod error;
+mod events;
 mod expr;
 mod host;
 mod token;
@@ -29,6 +30,8 @@ pub struct Ctx {
     pub workflows_dir: PathBuf,
     /// To bring the window up on a run Tracket asks to see
     pub app: AppHandle,
+    /// Told on every change to a run or an approval; the event stream wakes on it
+    pub events: tokio::sync::broadcast::Sender<()>,
     /// Where the local API listens, or why it doesn't; None while it starts
     api: Mutex<Option<Result<String, String>>>,
     /// The latest calls to the local API, newest first, so Integrations can show Tracket is connected
@@ -71,6 +74,7 @@ impl Ctx {
 struct LiveSink {
     host: Arc<host::Host>,
     app: AppHandle,
+    events: tokio::sync::broadcast::Sender<()>,
 }
 
 impl engine::Sink for LiveSink {
@@ -82,6 +86,8 @@ impl engine::Sink for LiveSink {
     }
     fn changed(&self) {
         let _ = self.app.emit("runs-changed", ());
+        // Nobody listening is no error
+        let _ = self.events.send(());
     }
 }
 
@@ -94,7 +100,8 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let host = host::Host::new();
     let workflows_dir = data_dir.join("workflows");
-    let sink = LiveSink { host: host.clone(), app: app.handle().clone() };
+    let (events, _) = tokio::sync::broadcast::channel(16);
+    let sink = LiveSink { host: host.clone(), app: app.handle().clone(), events: events.clone() };
     let engine = Arc::new(engine::Engine::new(db, Box::new(sink), workflows_dir.clone()));
     // Nothing runs yet: whatever was running when the app last stopped is Interrupted
     engine.recover().map_err(|e| e.message)?;
@@ -108,6 +115,7 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         workflows_dir,
         data_dir,
         app: app.handle().clone(),
+        events,
         api: Mutex::new(None),
         calls: Mutex::new(VecDeque::new()),
     });

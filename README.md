@@ -128,6 +128,7 @@ Windows only for now.
   | `POST /v1/runs/{id}/show` | Brings Sprocket's window up on the run |
   | `POST /v1/approvals/{id}` | `{decision: "approve" or "reject", reason?, by?, scope?: "once" or "always"}`; 409 if already decided. `always` on an approved tool ask remembers it as a rule for that agent step (a Bash command by its first two words, never a chained one); on a pull request nothing is remembered. Answers `{ok, rule}` |
   | `GET /v1/approvals` | Every pending approval of every run, oldest first, with its run, workflow, step and ticket or pull request |
+  | `GET /v1/events` | Server-sent events: a `snapshot` (pending approvals, every run's state), then `approval.created`, `approval.decided` and `run.changed` as they happen. Needs the bearer header, so not a browser's EventSource |
   | `GET /v1/approval-rules`, `DELETE /v1/approval-rules/{id}` | The rules "always" remembered; delete one and it asks again |
   | `POST /v1/runs/{id}/cancel?by=` | Stops the agents and expires the approvals; closes a failed run |
   | `POST /v1/jobs/{id}/retry` | A failed or interrupted step again (resumes the session if there is one) |

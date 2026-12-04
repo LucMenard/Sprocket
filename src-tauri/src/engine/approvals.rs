@@ -5,7 +5,7 @@
 //! and to one pattern: for `Bash` the command's first two words and `*` (the form `allowBash` uses, `git diff *`),
 //! for any other tool exactly what was asked. It can be listed and removed.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -16,6 +16,7 @@ use super::views::ApprovalView;
 
 /// A pending approval with what a list outside its run needs to place it.
 #[derive(Serialize, Debug, Clone)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingApproval {
     #[serde(flatten)]
@@ -82,6 +83,22 @@ pub fn pending(conn: &Connection) -> Result<Vec<PendingApproval>> {
                 pr_key: r.get(13)?,
                 run_state: r.get(14)?,
             })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// How an approval ended: `pending`, `approved`, `rejected` or `expired`; None when there is no such approval.
+pub fn state_of(conn: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(conn.query_row("SELECT state FROM approvals WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+}
+
+/// Every run's state, for the event stream to tell what changed.
+pub fn run_states(conn: &Connection) -> Result<Vec<crate::events::RunState>> {
+    let mut stmt = conn.prepare("SELECT id, number, workflow_id, state, ticket_key, pr_key FROM runs")?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(crate::events::RunState { id: r.get(0)?, number: r.get(1)?, workflow_id: r.get(2)?, state: r.get(3)?, ticket_key: r.get(4)?, pr_key: r.get(5)? })
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)

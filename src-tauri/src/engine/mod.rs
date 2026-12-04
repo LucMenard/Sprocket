@@ -357,6 +357,18 @@ impl Engine {
         approvals::pending(&conn)
     }
 
+    /// The picture the event stream compares: the pending approvals and every run's state, read together.
+    pub fn picture(&self) -> Result<crate::events::Picture> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(crate::events::Picture::new(approvals::pending(&conn)?, approvals::run_states(&conn)?))
+    }
+
+    /// How an approval ended, for the event stream.
+    pub fn approval_state(&self, id: &str) -> Option<String> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::state_of(&conn, id).ok().flatten()
+    }
+
     /// What "always allow" remembered.
     pub fn approval_rules(&self) -> Result<Vec<RuleView>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());

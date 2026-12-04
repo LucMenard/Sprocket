@@ -82,6 +82,7 @@ pub struct McpServers {
 }
 
 #[derive(Serialize, Debug, Clone)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalView {
     pub id: String,
