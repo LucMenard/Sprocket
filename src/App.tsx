@@ -34,11 +34,11 @@ export default function App() {
 
   return (
     // The V3 canvas: a warm ground with a floating bar and rounded panels on it
-    <div className="flex h-screen flex-col gap-3.5 bg-[var(--ground)] p-3.5 text-ct-text">
+    <div className="flex h-screen min-w-0 flex-col gap-3.5 overflow-hidden bg-[var(--ground)] p-3.5 text-ct-text">
       <AppHeader waiting={waiting} busy={busy} />
       <UpdateNotice />
       {/* Each screen lays its own panels on the ground */}
-      <main key={view} className="enter flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <main key={view} className="enter flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         <View />
       </main>
       {settings && <SettingsDialog initial={settings} onClose={closeSettings} />}

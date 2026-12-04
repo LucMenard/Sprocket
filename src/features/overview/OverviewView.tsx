@@ -82,14 +82,14 @@ export function OverviewView() {
 
   return (
     <div className="flex min-h-full flex-col gap-3.5">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3.5">
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <Tile label="Needs you" value={pending} sub="approvals and reviews" tone="var(--t-w)" onClick={() => openLane('needs')} />
         <Tile label="Running" value={running.filter((r) => r.state === 'running').length} sub="agents at work" tone="var(--t-r)" spinning={running.some((r) => r.state === 'running')} onClick={() => openLane('running')} />
         <Tile label="Failed" value={failedToday} sub="today" tone="var(--t-f)" onClick={() => openLane('failed')} />
         <Tile label="Done" value={doneWeek} sub="this week" tone="var(--t-d)" onClick={() => openLane('done')} />
       </div>
 
-      <div className="grid flex-1 gap-3.5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="grid flex-1 grid-cols-[minmax(0,1fr)] gap-3.5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <section aria-label="Waiting on you" className="flex flex-col gap-3 rounded-[22px] bg-[var(--panel)] p-[18px]">
           <Heading>Waiting on you</Heading>
           {pending === 0 && <span className="py-7 text-center text-[var(--mfg)]">Nothing is waiting on you.</span>}
@@ -173,9 +173,9 @@ export function OverviewView() {
               {activity.map((a, i) => (
                 <li key={`${a.at}-${i}`}>
                   <button type="button" className="flex w-full gap-3 text-left text-[13px] leading-[1.45]" onClick={() => openRun(a.runId)}>
-                    <span className="w-11 flex-none text-xs text-[var(--mfg)] ct-mono">{when(a.at)}</span>
+                    <span className="w-[72px] flex-none text-xs text-[var(--mfg)] ct-mono">{when(a.at)}</span>
                     <span className="min-w-0">
-                      <span className="font-semibold ct-mono">{a.ticketKey ?? (a.number != null ? `${a.workflowName} #${a.number}` : '')}</span>{' '}
+                      {a.ticketKey ? <span className="font-semibold ct-mono">{a.ticketKey}</span> : a.number != null && <span className="font-semibold">{`${a.workflowName} #${a.number}`}</span>}{' '}
                       <span style={isAttention(a.what) ? { color: 'var(--t-w)' } : undefined}>{describe(a.what, a.detail)}</span>
                     </span>
                   </button>

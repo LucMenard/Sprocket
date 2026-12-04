@@ -87,13 +87,13 @@ function Status() {
     <button
       type="button"
       onClick={() => go('integrations')}
-      title={host.state === 'failed' ? host.message : 'Open Connect'}
-      className="flex h-10 items-center gap-3 rounded-xl px-3 text-xs text-[var(--mfg)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--fg)]"
+      title={`${items.map(([, text]) => text).join(' · ')}${host.state === 'failed' ? `: ${host.message}` : ''}. Open Connect`}
+      className="hidden h-10 items-center gap-3 rounded-xl px-3 text-xs md:flex text-[var(--mfg)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--fg)]"
     >
       {items.map(([color, text]) => (
         <span key={text} className="flex items-center gap-1.5">
           <span aria-hidden className="size-[7px] rounded-full" style={{ background: color }} />
-          {text}
+          <span className="hidden whitespace-nowrap xl:inline">{text}</span>
         </span>
       ))}
     </button>
@@ -107,11 +107,13 @@ function PaletteButton() {
     <button
       type="button"
       onClick={() => setPalette(true)}
-      className="flex h-10 w-[min(300px,28vw)] items-center gap-2.5 rounded-xl bg-[var(--raise)] px-3 text-left text-[13px] text-[var(--mfg)] transition-colors hover:bg-[var(--hover)]"
+      aria-label="Search runs, or start a workflow (Ctrl K)"
+      title="Search runs, or start a workflow (Ctrl K)"
+      className="flex h-10 w-10 flex-none items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[var(--raise)] text-left md:w-auto md:min-w-10 md:flex-[0_100_300px] md:justify-start md:px-3 text-[13px] text-[var(--mfg)] transition-colors hover:bg-[var(--hover)]"
     >
       <Search className="size-[15px] flex-none" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">Search runs, or start a workflow…</span>
-      <kbd className="text-xs">Ctrl K</kbd>
+      <span className="hidden min-w-0 flex-1 truncate md:block">Search runs, or start a workflow…</span>
+      <kbd className="hidden text-xs whitespace-nowrap xl:inline">Ctrl K</kbd>
     </button>
   )
 }
@@ -151,15 +153,17 @@ export function AppHeader({ waiting, busy }: { waiting: number; busy: boolean })
   return (
     <header
       data-tauri-drag-region
-      className="flex min-h-14 flex-none flex-wrap items-center gap-x-[18px] gap-y-2 rounded-[20px] bg-[var(--panel)] py-2 pr-2.5 pl-[18px] select-none"
+      className="flex min-h-14 min-w-0 flex-none items-center gap-x-2.5 rounded-[20px] bg-[var(--panel)] py-2 pr-2 pl-3.5 select-none lg:gap-x-[18px] lg:pr-2.5 lg:pl-[18px]"
     >
-      <span data-tauri-drag-region className="flex items-center gap-2.5 text-[15px] font-semibold">
+      <span data-tauri-drag-region className="flex flex-none items-center gap-2.5 text-[15px] font-semibold">
         <span className="pointer-events-none flex">
           <Logo busy={busy} />
         </span>
-        <span data-tauri-drag-region>Sprocket</span>
+        <span data-tauri-drag-region className="hidden lg:inline">
+          Sprocket
+        </span>
       </span>
-      <nav role="tablist" aria-label="Sprocket" className="flex flex-wrap gap-0.5">
+      <nav role="tablist" aria-label="Sprocket" className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none] md:shrink-0">
         {TABS.map((t) => {
           const on = t.id === view
           return (
@@ -169,7 +173,7 @@ export function AppHeader({ waiting, busy }: { waiting: number; busy: boolean })
               role="tab"
               aria-selected={on}
               onClick={() => go(t.id)}
-              className={`flex h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[var(--raise)] text-[var(--fg)]' : 'text-[var(--mfg)] hover:text-[var(--fg)]'}`}
+              className={`flex h-[38px] flex-none items-center gap-1.5 rounded-xl px-2.5 lg:px-3.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[var(--raise)] text-[var(--fg)]' : 'text-[var(--mfg)] hover:text-[var(--fg)]'}`}
             >
               {t.label}
               {t.id === 'overview' && waiting > 0 && (
@@ -183,7 +187,7 @@ export function AppHeader({ waiting, busy }: { waiting: number; busy: boolean })
       </nav>
       <span data-tauri-drag-region className="min-w-4 flex-1 self-stretch" />
       <PaletteButton />
-      <div className="flex items-center gap-1">
+      <div className="flex flex-none items-center gap-1">
         <Status />
         <SettingsButton />
         <WindowButtons />

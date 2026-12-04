@@ -85,7 +85,7 @@ export function ApprovalCard({ approval, run, showRun = false }: { approval: App
         />
       )}
       {details ? (
-        <pre className="max-h-64 overflow-auto rounded-[10px] bg-[var(--panel)] p-2.5 text-xs whitespace-pre-wrap ct-mono">
+        <pre className="max-h-64 overflow-auto rounded-[10px] bg-[var(--panel)] p-2.5 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] ct-mono">
           {tool ? describeInput(approval.input) : approval.summary}
         </pre>
       ) : (

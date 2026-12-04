@@ -143,7 +143,7 @@ function Summary({ run, onSession }: { run: Run; onSession: (job: Job) => void }
         <span className="text-xs font-semibold text-[var(--mfg)]">Activity</span>
         {log.map((l, i) => (
           <div key={i} className="flex gap-3 text-[13px]">
-            <span className="w-11 flex-none text-xs text-[var(--mfg)] ct-mono">{when(l.at)}</span>
+            <span className="w-[72px] flex-none text-xs text-[var(--mfg)] ct-mono">{when(l.at)}</span>
             <span className="min-w-0">
               <span className="font-semibold">{l.job.stepId}</span> {describe(l.what, l.detail)}
             </span>
