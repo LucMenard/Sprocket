@@ -15,8 +15,8 @@ const TABS: { id: ViewId; label: string }[] = [
   { id: 'integrations', label: 'Integrations' },
 ]
 
-/** Hovered: muted background, as the mockup's `.sp-ghost`. */
-const ghost = 'hover:bg-[var(--muted)] hover:text-[var(--fg)]'
+/** Hovered: the canvas's hover tone. */
+const ghost = 'hover:bg-[var(--hover)] hover:text-[var(--fg)]'
 
 function WindowButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
@@ -25,15 +25,15 @@ function WindowButton({ label, onClick, children }: { label: string; onClick: ()
       title={label}
       aria-label={label}
       onClick={onClick}
-      className={`flex h-full w-[46px] items-center justify-center text-[var(--mfg)] ${label === 'Close' ? 'hover:bg-red-600 hover:text-white' : ghost}`}
+      className={`flex size-10 items-center justify-center rounded-xl text-[var(--mfg)] transition-colors ${label === 'Close' ? 'hover:bg-[var(--t-f)] hover:text-[var(--panel)]' : ghost}`}
     >
       {children}
     </button>
   )
 }
 
-/** The window's own title bar, as Tracket's: the mark and the name, and the three window buttons. */
-function TitleBar() {
+/** The window's three buttons, at the bar's right end (in the app only). */
+function WindowButtons() {
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
     if (!inTauri) return
@@ -45,34 +45,23 @@ function TitleBar() {
   }, [])
   if (!inTauri) return null
   const win = getCurrentWindow()
-
   return (
-    <div data-tauri-drag-region className="flex h-9 flex-none items-center border-b border-[var(--border)] bg-[var(--bg)] select-none">
-      <div data-tauri-drag-region className="flex items-center gap-2 pl-3.5">
-        <span data-tauri-drag-region className="pointer-events-none flex">
-          <Logo />
-        </span>
-        <span data-tauri-drag-region className="pointer-events-none text-xs font-medium text-[var(--mfg)]">
-          Sprocket
-        </span>
-      </div>
-      <div className="ml-auto flex h-full">
-        <WindowButton label="Minimize" onClick={() => void win.minimize()}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M5 12h14" />
-          </svg>
-        </WindowButton>
-        <WindowButton label={maximized ? 'Restore' : 'Maximize'} onClick={() => void win.toggleMaximize()}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M3 3h18v18H3z" />
-          </svg>
-        </WindowButton>
-        <WindowButton label="Close" onClick={() => void win.close()}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </WindowButton>
-      </div>
+    <div className="ml-1 flex h-10 items-center gap-0.5">
+      <WindowButton label="Minimize" onClick={() => void win.minimize()}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M5 12h14" />
+        </svg>
+      </WindowButton>
+      <WindowButton label={maximized ? 'Restore' : 'Maximize'} onClick={() => void win.toggleMaximize()}>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M3 3h18v18H3z" />
+        </svg>
+      </WindowButton>
+      <WindowButton label="Close" onClick={() => void win.close()}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </WindowButton>
     </div>
   )
 }
@@ -85,11 +74,11 @@ function Status() {
   const host = status.host
   const items: [string, string][] = [
     [
-      host.state === 'ready' ? '#16A34A' : host.state === 'starting' ? 'var(--lit)' : 'var(--st-fail-fg)',
+      host.state === 'ready' ? 'var(--t-d)' : host.state === 'starting' ? 'var(--t-w)' : 'var(--t-f)',
       host.state === 'ready' ? 'Agents ready' : host.state === 'starting' ? 'Agents starting' : 'Agents unavailable',
     ],
     [
-      !status.apiAddress ? 'var(--st-fail-fg)' : connected ? '#16A34A' : '#9CA3AF',
+      !status.apiAddress ? 'var(--t-f)' : connected ? 'var(--t-d)' : 'var(--t-n)',
       !status.apiAddress ? 'API not listening' : connected ? 'Tracket connected' : 'Tracket not seen yet',
     ],
   ]
@@ -98,7 +87,7 @@ function Status() {
       type="button"
       onClick={() => go('integrations')}
       title={host.state === 'failed' ? host.message : 'Open Integrations'}
-      className="flex items-center gap-3 text-xs text-[var(--mfg)] hover:text-[var(--fg)]"
+      className="flex h-10 items-center gap-3 rounded-xl px-3 text-xs text-[var(--mfg)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--fg)]"
     >
       {items.map(([color, text]) => (
         <span key={text} className="flex items-center gap-1.5">
@@ -122,11 +111,13 @@ function SettingsButton() {
         aria-label={label}
         title={label}
         onClick={() => setOpen(true)}
-        className={`relative flex size-9 items-center justify-center rounded-lg text-[var(--mfg)] ${ghost}`}
+        className={`relative flex size-10 items-center justify-center rounded-xl text-[var(--mfg)] transition-colors ${ghost}`}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-          <circle cx="12" cy="12" r="3" />
+        {/* The canvas's sliders */}
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="17" r="2" />
         </svg>
         {pending && <span aria-hidden className="absolute top-1.5 right-1.5 size-[7px] rounded-full" style={{ background: 'var(--lit)' }} />}
       </button>
@@ -135,41 +126,51 @@ function SettingsButton() {
   )
 }
 
-/** The mockup's top: the title bar, then the toolbar with the screens as a segmented control and the status. */
-export function AppHeader({ waiting }: { waiting: number }) {
+/**
+ * The V3 canvas's floating bar, which is also the window's title bar (the window has no native one): the mark, the
+ * screens, how the agents and Tracket stand, Settings, and the window's three buttons. It drags the window.
+ */
+export function AppHeader({ waiting, busy }: { waiting: number; busy: boolean }) {
   const { view, go } = useNav()
   return (
-    <>
-      <TitleBar />
-      <div className="flex min-h-[45px] flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-1.5">
-        <nav role="tablist" aria-label="Sprocket" className="flex flex-wrap rounded-md bg-[var(--muted)] p-0.5">
-          {TABS.map((t) => {
-            const on = t.id === view
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => go(t.id)}
-                className="flex min-h-7 items-center gap-1.5 rounded px-3 text-[13px] font-medium"
-                style={on ? { background: 'var(--bg)', color: 'var(--fg)', boxShadow: '0 1px 2px rgba(0,0,0,0.15)' } : { color: 'var(--mfg)' }}
-              >
-                {t.label}
-                {t.id === 'overview' && waiting > 0 && (
-                  <span className="rounded-full px-1.5 text-[11px] leading-4 font-semibold" style={{ background: 'var(--lit-bg)', color: 'var(--lit)' }} aria-label={`${waiting} waiting on you`}>
-                    {waiting}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </nav>
-        <div className="ml-auto flex items-center gap-2.5">
-          <Status />
-          <SettingsButton />
-        </div>
+    <header
+      data-tauri-drag-region
+      className="flex min-h-14 flex-none flex-wrap items-center gap-x-[18px] gap-y-2 rounded-[20px] bg-[var(--panel)] py-2 pr-2.5 pl-[18px] select-none"
+    >
+      <span data-tauri-drag-region className="flex items-center gap-2.5 text-[15px] font-semibold">
+        <span className="pointer-events-none flex">
+          <Logo busy={busy} />
+        </span>
+        <span data-tauri-drag-region>Sprocket</span>
+      </span>
+      <nav role="tablist" aria-label="Sprocket" className="flex flex-wrap gap-0.5">
+        {TABS.map((t) => {
+          const on = t.id === view
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => go(t.id)}
+              className={`flex h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[var(--raise)] text-[var(--fg)]' : 'text-[var(--mfg)] hover:text-[var(--fg)]'}`}
+            >
+              {t.label}
+              {t.id === 'overview' && waiting > 0 && (
+                <span className="h-[18px] rounded-full px-1.5 text-[11px] leading-[18px] font-semibold" style={{ background: 'var(--t-w-bg)', color: 'var(--t-w)' }} aria-label={`${waiting} waiting on you`}>
+                  {waiting}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </nav>
+      <span data-tauri-drag-region className="min-w-4 flex-1 self-stretch" />
+      <div className="flex items-center gap-1">
+        <Status />
+        <SettingsButton />
+        <WindowButtons />
       </div>
-    </>
+    </header>
   )
 }

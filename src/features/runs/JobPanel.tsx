@@ -145,7 +145,7 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
  * Talking with the step's agent. While it works, a message reaches it at its next turn (it shows in its session).
  * Once it's over, a message resumes its session as a chat: the run doesn't wait for it.
  */
-function Talk({ run, job }: { run: Run; job: Job }) {
+export function Talk({ run, job }: { run: Run; job: Job }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [open, setOpen] = useState<string | null>(null)

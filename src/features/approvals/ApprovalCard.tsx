@@ -37,11 +37,14 @@ export function ApprovalCard({ approval, run, showRun = false }: { approval: App
   const title = tool ? `The ${job?.stepId.replace(/~you$/, '')} agent wants to use ${approval.toolName}` : `Approve the step "${job?.stepId}"`
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border p-3" style={{ background: 'var(--ct-wait-card-bg)', borderColor: 'var(--ct-wait-card-border)' }}>
+    <div className="flex flex-col gap-2.5 rounded-[16px] bg-[var(--t-w-bg)] p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5">
-          <span className="font-semibold">{title}</span>
-          <span className="text-xs text-ct-text-2">
+        <span className="flex min-w-0 flex-[1_1_260px] flex-col gap-1">
+          <span className="flex items-center gap-2.5 text-[15px] font-semibold">
+            <span aria-hidden className="pulse size-2.5 flex-none rounded-full bg-[var(--t-w)]" style={{ ['--pc' as string]: 'color-mix(in srgb, var(--t-w) 55%, transparent)' }} />
+            {title}
+          </span>
+          <span className="text-[13px] text-[var(--mfg)]">
             <span className="ct-mono">{workLabel(run)}</span> {workTitle(run) ?? ''} · {run.workflowName} #{run.number} · {when(approval.createdAt)}
           </span>
         </span>
@@ -59,7 +62,7 @@ export function ApprovalCard({ approval, run, showRun = false }: { approval: App
         {showRun && (
           <button
             type="button"
-            className="flex min-h-9 items-center text-[13px] font-medium text-ct-text underline underline-offset-2 hover:underline"
+            className="ct-btn ct-btn-sm ct-btn-ghost"
             onClick={() => {
               select(run.id)
               go('runs')
@@ -82,7 +85,7 @@ export function ApprovalCard({ approval, run, showRun = false }: { approval: App
         />
       )}
       {details ? (
-        <pre className="max-h-64 overflow-auto rounded-md bg-ct-surface p-2.5 text-xs whitespace-pre-wrap ct-mono">
+        <pre className="max-h-64 overflow-auto rounded-[10px] bg-[var(--panel)] p-2.5 text-xs whitespace-pre-wrap ct-mono">
           {tool ? describeInput(approval.input) : approval.summary}
         </pre>
       ) : (
