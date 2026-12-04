@@ -1,38 +1,19 @@
 import { useState, type ReactNode } from 'react'
+import { Bead, Pill } from '@/features/runs/look'
 import { useWorkflows } from '@/features/workflows/useWorkflows'
-import { api } from '@/lib/api'
+import { api, type Workflow } from '@/lib/api'
 import { when } from '@/lib/format'
+import { useNav } from '@/lib/nav'
 import { useMcpServers, useStatus, useTracketConnection } from '@/lib/queries'
 
-function Dot({ color }: { color: string }) {
-  return <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color }} />
-}
-
-const mcpColor = (status: string) =>
-  status === 'connected' ? 'var(--ct-connected)' : status === 'pending' ? 'var(--ct-waiting)' : status === 'failed' ? 'var(--ct-failed)' : 'var(--ct-idle)'
-
-/** A card of the mockup's Integrations screen: a title, a line under it, then its content. */
-function Card({ title, sub, aside, children }: { title: string; sub?: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="ct-card flex flex-col gap-3 px-5 py-[18px]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          {sub && <span className="text-[13px] text-ct-text-3">{sub}</span>}
-        </div>
-        {aside}
-      </div>
-      {children}
-    </section>
-  )
-}
+const mcpState = (status: string) => (status === 'connected' ? 'passed' : status === 'pending' ? 'waiting' : status === 'failed' ? 'failed' : 'pending')
 
 function CopyToken() {
   const [copied, setCopied] = useState(false)
   return (
     <button
       type="button"
-      className="ct-btn ct-btn-primary"
+      className="ct-btn ct-btn-sm ct-btn-approve"
       onClick={async () => {
         await navigator.clipboard.writeText(await api.apiToken())
         setCopied(true)
@@ -44,129 +25,156 @@ function CopyToken() {
   )
 }
 
-function TracketPanel() {
-  const status = useStatus().data
-  const { calls, lastOk, connected } = useTracketConnection()
+/** An app or a tool, as a card: its mark, name and state, what it does, then a detail line */
+function AppCard({ name, mono, state, what, detail, action }: { name: string; mono?: boolean; state: ReactNode; what: ReactNode; detail?: ReactNode; action?: ReactNode }) {
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-[22px] font-bold">Tracket</h1>
-        <span className={connected ? 'ct-pill ct-pill-pass' : 'ct-pill ct-pill-none'}>
-          {connected ? `Connected · last call ${when(new Date(lastOk!.at).toISOString())}` : 'No call from Tracket yet'}
+    <div className="flex flex-col gap-2.5 rounded-2xl bg-[var(--raise)] p-4">
+      <div className="flex items-center gap-2.5">
+        <span
+          aria-hidden
+          className="flex size-8 flex-none items-center justify-center rounded-[11px] bg-[var(--panel)] text-[13px] font-semibold text-[var(--m3)] shadow-[inset_0_0_0_1px_var(--line)]"
+        >
+          {name[0]?.toUpperCase()}
         </span>
+        <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${mono ? 'ct-mono' : ''}`}>{name}</span>
+        {state}
       </div>
-
-      <Card title="Connection" sub="Tracket starts runs and approves steps through this address." aside={status?.apiAddress ? <CopyToken /> : undefined}>
-        {status?.apiAddress ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="ct-label">Address</span>
-            <input className="ct-input ct-mono" readOnly value={`http://${status.apiAddress}`} aria-label="Address" />
-            <p className="text-[13px] text-ct-text-3">
-              In Tracket, open Settings › Sprocket and enter this address and the token. Only this computer can reach it, and
-              the token is kept in Windows Credential Manager on both sides.
-            </p>
-          </div>
-        ) : (
-          <p className="text-ct-failed">{status?.apiError ?? 'The local API is not running'}</p>
-        )}
-      </Card>
-
-      <Card title="Recent calls" sub="What Tracket (or anything holding the token) asked Sprocket.">
-        {calls.length === 0 ? (
-          <p className="text-ct-text-3">None since Sprocket started.</p>
-        ) : (
-          <ol className="flex flex-col">
-            {calls.map((c, i) => (
-              <li key={i} className="flex items-center gap-3 border-t border-ct-border-soft py-2 text-[13px] first:border-t-0">
-                <span className="w-12 text-xs text-ct-text-3 ct-mono">{when(new Date(c.at).toISOString())}</span>
-                <span className="flex-1 ct-mono">
-                  {c.method} {c.path}
-                </span>
-                <span className={c.status >= 400 ? 'ct-pill ct-pill-fail' : 'ct-pill ct-pill-pass'}>{c.status}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </Card>
-
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] items-stretch gap-5 opacity-70">
-        <Card title="Start a workflow on Jira events" sub="Coming later.">
-          <p className="text-[13px] text-ct-text-3">
-            Such as a label added, a ticket created or moved. Today a workflow starts from Tracket, on a schedule, after another
-            workflow, from its webhook or with Run now: see its Start node in Workflows.
-          </p>
-        </Card>
-        <Card title="Update the ticket when the run…" sub="Coming later: status mapping.">
-          <p className="text-[13px] text-ct-text-3">Move the Jira status as the run starts, waits, passes or fails. Sprocket writes nothing to Jira yet.</p>
-        </Card>
-        <Card title="Post back to Tracket" sub="Coming later.">
-          <p className="text-[13px] text-ct-text-3">A comment per step, approvals on the ticket, links to pull requests.</p>
-        </Card>
-      </div>
-    </>
-  )
-}
-
-function McpPanel({ name, status, source }: { name: string; status: string; source: string | null }) {
-  const workflows = useWorkflows().data?.workflows ?? []
-  const users = workflows.flatMap((w) => w.agents.filter((a) => a.mcp.includes(name)).map((a) => `${a.id} (${w.name})`))
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-[22px] font-bold ct-mono">{name}</h1>
-        <span className={status === 'connected' ? 'ct-pill ct-pill-pass' : status === 'pending' ? 'ct-pill ct-pill-wait' : 'ct-pill ct-pill-none'}>{status}</span>
-      </div>
-      <Card title="Used by" sub="Agent types that list it in their mcp: servers.">
-        {users.length ? <p>{users.join(', ')}</p> : <p className="text-ct-text-3">No agent type uses it.</p>}
-      </Card>
-      <Card title="Where it comes from">
-        <p className="text-[13px] text-ct-text-2">
-          {source === 'claudeai' ? 'A claude.ai connector of your account.' : `Your Claude Code settings (${source ?? 'unknown'}).`} Sprocket adds no
-          server of its own: agents use the ones Claude Code has, limited to those their agent type lists.
-        </p>
-      </Card>
-    </>
-  )
-}
-
-export function IntegrationsView() {
-  const mcp = useMcpServers().data
-  const { connected } = useTracketConnection()
-  const [selected, setSelected] = useState('tracket')
-  const server = mcp?.servers.find((s) => s.name === selected)
-
-  return (
-    <div className="flex h-full min-h-0">
-      <nav aria-label="Integrations" className="flex w-[280px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-ct-border bg-ct-surface px-3 py-4">
-        <div className="flex flex-col gap-1">
-          <span className="px-2 pb-1 ct-eyebrow">Work comes from</span>
-          <button type="button" className="ct-row min-h-[52px]" aria-current={selected === 'tracket' ? 'page' : undefined} onClick={() => setSelected('tracket')}>
-            <span aria-hidden className="flex size-[30px] shrink-0 items-center justify-center rounded-[7px] font-bold text-white" style={{ background: '#0F766E' }}>
-              T
-            </span>
-            <span className="flex flex-1 flex-col gap-px">
-              <span className="font-semibold">Tracket</span>
-              <span className="text-xs text-ct-text-2">Tickets and approvals</span>
-            </span>
-            <Dot color={connected ? 'var(--ct-connected)' : 'var(--ct-idle)'} />
-          </button>
+      <span className="text-[13px] leading-normal text-[var(--mfg)]">{what}</span>
+      {(detail || action) && (
+        <div className="flex items-center gap-2 text-xs text-[var(--mfg)]">
+          <span className="min-w-0 flex-1 truncate ct-mono">{detail}</span>
+          {action}
         </div>
+      )}
+    </div>
+  )
+}
+
+/** What starts each workflow by itself or from another app, in a sentence each */
+function triggersOf(workflows: Workflow[]) {
+  const names = new Map(workflows.map((w) => [w.id, w.name]))
+  const WHEN = { passed: 'passes', failed: 'fails', ended: 'passes or fails' } as const
+  return workflows.flatMap((w) => [
+    ...(w.offerInTracket ? [{ when: 'Started on a ticket from Tracket', src: 'Tracket', w }] : []),
+    ...(w.forRequests ? [{ when: 'Asked for in a request', src: 'Tracket', w }] : []),
+    ...(w.offerForPullRequests ? [{ when: 'A review or a fix is asked on a pull request', src: 'Difflet', w }] : []),
+    ...w.triggers.map((t) =>
+      t.schedule != null
+        ? { when: `On a schedule: ${t.schedule}`, src: 'Sprocket', w }
+        : t.after != null
+          ? { when: `After ${names.get(t.after) ?? t.after} ${WHEN[t.when ?? 'passed']}`, src: 'Sprocket', w }
+          : { when: 'A call to its webhook', src: 'the local API', w },
+    ),
+  ])
+}
+
+/**
+ * The V3 canvas's Connect: the apps that send work to Sprocket and the MCP servers its agents may use, beside what
+ * starts each workflow and the local API that Tracket and Difflet call.
+ */
+export function IntegrationsView() {
+  const status = useStatus().data
+  const mcp = useMcpServers().data
+  const workflows = useWorkflows().data?.workflows ?? []
+  const { calls, lastOk, connected } = useTracketConnection()
+  const go = useNav((s) => s.go)
+  const triggers = triggersOf(workflows)
+  const usersOf = (name: string) => [...new Set(workflows.flatMap((w) => w.agents.filter((a) => a.mcp.includes(name)).map((a) => a.id)))]
+
+  return (
+    <div className="grid min-h-full grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <section aria-label="Connected apps" className="flex flex-col gap-4 rounded-[22px] bg-[var(--panel)] p-5">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <h1 className="text-base font-semibold">Connect</h1>
+          <span className="text-xs text-[var(--mfg)]">Apps that send work to Sprocket, and tools the agents may use</span>
+        </div>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+          <AppCard
+            name="Tracket"
+            state={<Pill state={connected ? 'passed' : 'pending'} label={connected ? 'Connected' : 'No call yet'} />}
+            what="Starts runs from tickets and approves steps. Difflet asks for reviews and fixes the same way."
+            detail={lastOk ? `last call ${when(new Date(lastOk.at).toISOString())}` : 'enter the address and token in its settings'}
+            action={status?.apiAddress ? <CopyToken /> : undefined}
+          />
+        </div>
+
         <div className="flex flex-col gap-1">
-          <span className="px-2 pb-1 ct-eyebrow">Tools for agents</span>
-          {!mcp?.seenAt && <p className="px-2 text-xs text-ct-text-3">Listed once an agent has run.</p>}
-          {mcp?.servers.map((s) => (
-            <button key={s.name} type="button" className="ct-row min-h-11 py-1" aria-current={selected === s.name ? 'page' : undefined} onClick={() => setSelected(s.name)}>
-              <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-              <span className="text-xs text-ct-text-2">{s.status}</span>
-              <Dot color={mcpColor(s.status)} />
+          <h2 className="text-[13px] font-semibold text-[var(--mfg)]">Tools for agents</h2>
+          <span className="text-xs text-[var(--mfg)]">
+            {mcp?.seenAt
+              ? `The MCP servers of your Claude Code, as the latest agent session saw them, ${when(mcp.seenAt)}. An agent type uses only those it lists.`
+              : 'Listed once an agent has run.'}
+          </span>
+        </div>
+        {!!mcp?.servers.length && (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+            {mcp.servers.map((s) => {
+              const users = usersOf(s.name)
+              return (
+                <AppCard
+                  key={s.name}
+                  name={s.name}
+                  mono
+                  state={<Pill state={mcpState(s.status)} label={s.status} />}
+                  what={users.length ? `Used by ${users.join(', ')}` : 'No agent type uses it.'}
+                  detail={s.source === 'claudeai' ? 'a claude.ai connector of your account' : `Claude Code settings (${s.source ?? 'unknown'})`}
+                />
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="flex flex-col gap-3.5">
+        <section aria-label="Triggers" className="flex flex-col gap-2.5 rounded-[22px] bg-[var(--panel)] p-5">
+          <div className="flex items-center gap-2.5">
+            <h2 className="flex-1 text-[13px] font-semibold text-[var(--mfg)]">Triggers</h2>
+            <button type="button" className="ct-btn ct-btn-sm ct-btn-ghost" onClick={() => go('workflows')}>
+              Edit in Workflows
+            </button>
+          </div>
+          {triggers.length === 0 && <p className="text-[13px] text-[var(--mfg)]">No workflow starts by itself: each starts by hand.</p>}
+          {triggers.map((t, i) => (
+            <button key={i} type="button" className="flex items-center gap-3 rounded-xl bg-[var(--raise)] p-3 text-left hover:bg-[var(--hover)]" onClick={() => go('workflows')}>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-semibold">{t.when}</span>
+                <span className="text-xs text-[var(--mfg)]">
+                  start {t.w.name} · from {t.src}
+                </span>
+              </span>
             </button>
           ))}
-          {mcp?.seenAt && <p className="px-2 pt-1 text-[11px] text-ct-text-3">As the latest agent session saw them, {when(mcp.seenAt)}.</p>}
-        </div>
-      </nav>
-      <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="flex max-w-[1080px] flex-col gap-5">{server ? <McpPanel {...server} /> : <TracketPanel />}</div>
-      </main>
+        </section>
+
+        <section aria-label="Local API" className="flex flex-col gap-3 rounded-[22px] bg-[var(--panel)] p-5">
+          <h2 className="text-[13px] font-semibold text-[var(--mfg)]">Local API</h2>
+          <div className="flex items-center gap-2.5 rounded-xl bg-[var(--raise)] px-3.5 py-3 text-[13px]">
+            <Bead state={status?.apiAddress ? 'passed' : 'failed'} size={8} />
+            <span className="min-w-0 flex-1 truncate text-xs ct-mono">{status?.apiAddress ? `http://${status.apiAddress}` : (status?.apiError ?? 'Not running')}</span>
+            <span className="text-[var(--mfg)]">{status?.apiAddress ? 'listening' : 'stopped'}</span>
+          </div>
+          <p className="text-[13px] leading-normal text-[var(--mfg)]">
+            Tracket and Difflet look for Sprocket here, with the token. Only this computer can reach it, and the token is kept in Windows Credential
+            Manager on both sides.
+          </p>
+          <span className="text-xs font-semibold text-[var(--mfg)]">Recent calls</span>
+          {calls.length === 0 ? (
+            <p className="text-[13px] text-[var(--mfg)]">None since Sprocket started.</p>
+          ) : (
+            <ol className="flex flex-col gap-1.5">
+              {calls.map((c, i) => (
+                <li key={i} className="flex items-center gap-3 text-[13px]">
+                  <span className="w-11 text-xs text-[var(--mfg)] ct-mono">{when(new Date(c.at).toISOString())}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs ct-mono">
+                    {c.method} {c.path}
+                  </span>
+                  <Pill state={c.status >= 400 ? 'failed' : 'passed'} label={String(c.status)} />
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
     </div>
   )
 }

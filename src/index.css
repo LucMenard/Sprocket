@@ -283,6 +283,8 @@
     }
     .ct-input:focus { outline: 2px solid var(--ct-focus); border-color: var(--t-r); }
     .ct-input[readonly] { color: var(--mfg); }
+    /* A section of a form, as on the V3 canvas: a faint tile its fields stand out on */
+    .ct-tile { border-radius: 16px; background: color-mix(in srgb, var(--raise) 55%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
 
     .ct-pill {
         display: inline-flex;

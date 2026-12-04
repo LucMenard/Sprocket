@@ -170,8 +170,8 @@ function RunList({ runs, selected, onPick }: { runs: Run[]; selected?: string; o
 export function RunsView() {
   const { data, error } = useRuns()
   const runs = data ?? []
-  const { selected, open, filter, select, setFilter } = useRunSelection()
-  const [starting, setStarting] = useState(false)
+  const { selected, open, filter, select, setFilter, starting: startWith, start, stopStarting } = useRunSelection()
+  const starting = startWith !== null
   const [nodeByRun, setNodeByRun] = useState<Record<string, string>>({})
   const [tab, setTab] = useState<RunTab>('summary')
   const run = open ? runs.find((r) => r.id === selected) : undefined
@@ -183,7 +183,6 @@ export function RunsView() {
     ...LANES.filter((l) => l.id !== 'cancelled' || count('cancelled') > 0).map((l) => [l.id, l.label, count(l.id)] as [RunFilter, string, number]),
   ]
   const pick = (id: string) => {
-    setStarting(false)
     if (id !== selected) setTab('summary')
     select(id)
   }
@@ -202,7 +201,7 @@ export function RunsView() {
               {count('running')} running · {count('needs')} need{count('needs') === 1 ? 's' : ''} you · latest {runs.length}
             </span>
           </div>
-          <button type="button" className="ct-btn ct-btn-approve h-9 px-3" aria-label="Start a run" title="Start a run" onClick={() => setStarting(true)}>
+          <button type="button" className="ct-btn ct-btn-approve h-9 px-3" aria-label="Start a run" title="Start a run" onClick={() => start()}>
             <Plus className="size-4" />
             {!side && 'Start a run'}
           </button>
@@ -223,12 +222,13 @@ export function RunsView() {
           {starting || !run ? (
             <div className="max-w-xl p-[22px]">
               <StartRunForm
+                key={startWith}
+                initialWorkflow={startWith || undefined}
                 onStarted={(r) => {
-                  setStarting(false)
                   setTab('summary')
                   select(r.id)
                 }}
-                onCancel={() => setStarting(false)}
+                onCancel={stopStarting}
               />
             </div>
           ) : (

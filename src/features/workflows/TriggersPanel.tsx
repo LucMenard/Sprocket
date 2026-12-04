@@ -202,7 +202,7 @@ function TriggerCard({
       {kind === 'webhook' && (
         <div className="flex flex-col gap-1.5 text-xs text-ct-text-3">
           <span>
-            Another tool on this computer starts it with a POST, with the API token (Integrations) as a bearer token. The body is
+            Another tool on this computer starts it with a POST, with the API token (Connect) as a bearer token. The body is
             optional: <code className="ct-mono">{'{"request": "…"}'}</code>.
           </span>
           <code className="rounded-md bg-ct-subtle px-2 py-1 break-all ct-mono text-ct-text">

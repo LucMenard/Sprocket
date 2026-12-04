@@ -15,8 +15,8 @@ const TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'WebSearch', 'We
 
 function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="ct-card flex flex-col gap-4 p-5">
-      {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
+    <section className="ct-tile flex flex-col gap-4 p-4">
+      {title && <h2 className="text-sm font-semibold">{title}</h2>}
       {children}
     </section>
   )
@@ -95,7 +95,20 @@ const draftOf = (a: AgentType): AgentDraft => ({
 })
 
 /** A shared agent type, editable; Save writes agents/<id>.yaml. */
-export function AgentEditor({ agent, mcpServers, usedBy, onDeleted }: { agent: AgentType; mcpServers: string[]; usedBy: string[]; onDeleted: () => void }) {
+export function AgentEditor({
+  agent,
+  mcpServers,
+  usedBy,
+  onDeleted,
+  header,
+}: {
+  agent: AgentType
+  mcpServers: string[]
+  usedBy: string[]
+  onDeleted: () => void
+  /** Shown before the actions: the agent type's state, a close button */
+  header?: ReactNode
+}) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<AgentDraft>(() => draftOf(agent))
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -117,12 +130,15 @@ export function AgentEditor({ agent, mcpServers, usedBy, onDeleted }: { agent: A
 
   return (
     <div className="flex flex-col gap-[22px]">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-ct-text-3">Agent type</span>
-          <h1 className="text-[26px] leading-tight font-bold tracking-[-0.015em]">{agent.id}</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <span aria-hidden className="flex size-11 flex-none items-center justify-center rounded-[14px] bg-[var(--raise)] text-[17px] font-semibold text-[var(--m3)] shadow-[inset_0_0_0_1px_var(--line)]">
+          {agent.id[0]?.toUpperCase()}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-xs text-[var(--mfg)]">Agent type</span>
+          <h2 className="truncate text-xl font-semibold">{agent.id}</h2>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {dirty && (
             <button type="button" className="ct-btn" onClick={() => (save.reset(), setDraft(draftOf(agent)))}>
               Discard
@@ -131,6 +147,7 @@ export function AgentEditor({ agent, mcpServers, usedBy, onDeleted }: { agent: A
           <button type="button" className="ct-btn ct-btn-primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
             Save changes
           </button>
+          {header}
         </div>
       </div>
       {error && <p className="text-[13px] text-ct-failed">{error}</p>}
@@ -195,8 +212,8 @@ export function AgentEditor({ agent, mcpServers, usedBy, onDeleted }: { agent: A
               return (
                 <label
                   key={a.id}
-                  className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5"
-                  style={on ? { background: 'var(--ct-accent-soft)', borderColor: 'var(--ct-accent-ring)' } : { borderColor: 'var(--ct-control)' }}
+                  className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-[var(--panel)] px-3 py-2.5"
+                  style={{ boxShadow: on ? 'inset 0 0 0 2px var(--m2)' : 'inset 0 0 0 1px var(--line)' }}
                 >
                   <input type="radio" name={`ask-${agent.id}`} className="mt-0.5" checked={on} onChange={() => set('ask', a.id)} />
                   <span className="flex flex-col gap-0.5">
@@ -218,7 +235,7 @@ export function AgentEditor({ agent, mcpServers, usedBy, onDeleted }: { agent: A
         </label>
       </Card>
 
-      <div className="flex flex-col gap-2 border-t border-ct-border pt-3.5">
+      <div className="flex flex-col gap-2 pt-1">
         <span className="text-[13px] font-semibold">Danger zone</span>
         <button
           type="button"

@@ -1,8 +1,9 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { Search } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { useUpdates } from '@/features/update/updateStore'
 import { inTauri } from '@/lib/api'
+import { useDialogs } from '@/lib/dialogs'
 import { useNav, type ViewId } from '@/lib/nav'
 import { useStatus, useTracketConnection } from '@/lib/queries'
 import { Logo } from './Logo'
@@ -12,7 +13,7 @@ const TABS: { id: ViewId; label: string }[] = [
   { id: 'runs', label: 'Runs' },
   { id: 'workflows', label: 'Workflows' },
   { id: 'agents', label: 'Agents' },
-  { id: 'integrations', label: 'Integrations' },
+  { id: 'integrations', label: 'Connect' },
 ]
 
 /** Hovered: the canvas's hover tone. */
@@ -86,7 +87,7 @@ function Status() {
     <button
       type="button"
       onClick={() => go('integrations')}
-      title={host.state === 'failed' ? host.message : 'Open Integrations'}
+      title={host.state === 'failed' ? host.message : 'Open Connect'}
       className="flex h-10 items-center gap-3 rounded-xl px-3 text-xs text-[var(--mfg)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--fg)]"
     >
       {items.map(([color, text]) => (
@@ -99,9 +100,25 @@ function Status() {
   )
 }
 
+/** Opens the command palette, which also searches runs (Ctrl K) */
+function PaletteButton() {
+  const setPalette = useDialogs((s) => s.setPalette)
+  return (
+    <button
+      type="button"
+      onClick={() => setPalette(true)}
+      className="flex h-10 w-[min(300px,28vw)] items-center gap-2.5 rounded-xl bg-[var(--raise)] px-3 text-left text-[13px] text-[var(--mfg)] transition-colors hover:bg-[var(--hover)]"
+    >
+      <Search className="size-[15px] flex-none" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">Search runs, or start a workflow…</span>
+      <kbd className="text-xs">Ctrl K</kbd>
+    </button>
+  )
+}
+
 /** Opens Settings; a dot on it while a new version waits to be installed. */
 function SettingsButton() {
-  const [open, setOpen] = useState(false)
+  const openSettings = useDialogs((s) => s.openSettings)
   const pending = useUpdates((s) => s.status.kind === 'available')
   const label = pending ? 'Settings (an update is available)' : 'Settings'
   return (
@@ -110,7 +127,7 @@ function SettingsButton() {
         type="button"
         aria-label={label}
         title={label}
-        onClick={() => setOpen(true)}
+        onClick={() => openSettings(pending ? 'updates' : 'appearance')}
         className={`relative flex size-10 items-center justify-center rounded-xl text-[var(--mfg)] transition-colors ${ghost}`}
       >
         {/* The canvas's sliders */}
@@ -121,7 +138,6 @@ function SettingsButton() {
         </svg>
         {pending && <span aria-hidden className="absolute top-1.5 right-1.5 size-[7px] rounded-full" style={{ background: 'var(--lit)' }} />}
       </button>
-      {open && <SettingsDialog initial={pending ? 'updates' : 'appearance'} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -166,6 +182,7 @@ export function AppHeader({ waiting, busy }: { waiting: number; busy: boolean })
         })}
       </nav>
       <span data-tauri-drag-region className="min-w-4 flex-1 self-stretch" />
+      <PaletteButton />
       <div className="flex items-center gap-1">
         <Status />
         <SettingsButton />
