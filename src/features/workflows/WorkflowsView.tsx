@@ -184,7 +184,7 @@ export function WorkflowsView() {
 
   return (
     <div className="flex h-full min-h-0">
-      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+      <ResizablePanelGroup saveAs="workflows" orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="wf-list" defaultSize="20%" minSize="14%" maxSize="35%">
           <section aria-label="Workflows" className="flex h-full flex-col gap-4 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-3.5">
             <div className="flex flex-col gap-1">

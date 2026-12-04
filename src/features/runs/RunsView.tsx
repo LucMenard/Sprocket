@@ -221,7 +221,7 @@ export function RunsView() {
 
   if (!side) return <div className="flex h-full min-h-0">{list}</div>
   return (
-    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+    <ResizablePanelGroup saveAs="runs" orientation="horizontal" className="min-h-0 flex-1">
       <ResizablePanel id="runs-list" defaultSize="28%" minSize="18%" maxSize="55%">
         {list}
       </ResizablePanel>

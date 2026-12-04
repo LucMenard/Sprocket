@@ -217,7 +217,7 @@ export function AgentsView() {
 
   if (!isOpen) return <div className="flex h-full min-h-0">{list}</div>
   return (
-    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+    <ResizablePanelGroup saveAs="agents" orientation="horizontal" className="min-h-0 flex-1">
       <ResizablePanel id="agents-list" defaultSize="24%" minSize="16%" maxSize="45%">
         {list}
       </ResizablePanel>

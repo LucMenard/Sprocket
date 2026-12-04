@@ -198,7 +198,12 @@ function Session({ run, jobId, onPick, onGraph }: { run: Run; jobId: string | nu
             Show in graph
           </button>
         </div>
-        <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+        <ResizablePanelGroup
+          saveAs="run-session"
+          panelIds={job.kind === 'agent' || job.kind === 'action' ? ['session-messages', 'session-talk'] : ['session-messages']}
+          orientation="vertical"
+          className="min-h-0 flex-1"
+        >
           <ResizablePanel id="session-messages" defaultSize="72%" minSize="25%" className="flex min-h-0 flex-col">
         <Follow key={job.id}>
           <Transcript jobId={job.id} live={live(job)} />
@@ -274,7 +279,7 @@ function Graph({
   onOpenSession: (jobId: string) => void
 }) {
   return (
-    <ResizablePanelGroup orientation="horizontal" className="enter min-h-[420px] flex-1">
+    <ResizablePanelGroup saveAs="run-graph" orientation="horizontal" className="enter min-h-[420px] flex-1">
       <ResizablePanel id="graph-canvas" defaultSize="62%" minSize="30%" className="ct-canvas min-w-0 overflow-hidden rounded-[16px]">
         <FlowGraph key={run.id} mode="run" flow={flow} selected={node} onSelect={onNode} />
       </ResizablePanel>
