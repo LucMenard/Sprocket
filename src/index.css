@@ -7,37 +7,44 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * The palette of the design mockups (canvas "Task & Agent Tracker", page V2): Tracket's own tokens, light and
- * dark, copied as the mockup defines them (.sp-light / .sp-dark). Screens use the `ct-*` names below, mapped onto
- * those tokens; the shadcn tokens are mapped onto the same colours.
+ * The palette of the design canvas "Task & Agent Tracker", page "V3 · Final UI (A2)": a warm ground under rounded
+ * panels, raised blocks inside them, and four tones (waiting, running, failed, done) in light and dark, copied as the
+ * canvas defines them (.a-light / .a-dark). The older names the screens use (--bg, --card, --muted, --lit…) are mapped
+ * onto them below, then the `ct-*` names, then shadcn's.
  */
 :root {
     color-scheme: light;
-    --bg: #FFFFFF; --fg: #0A0A0A; --card: #FFFFFF; --muted: #F5F5F5; --mfg: #6B6B6B;
-    --border: #E5E5E5; --border-strong: #D4D4D4; --primary: #171717; --pfg: #FAFAFA;
-    --sel: #2563EB; --on-sel: #FFFFFF; --sel-bg: #F5F5F5; --sel-fg: #0A0A0A; --sel-border: #D4D4D4;
-    --sel-ring: rgba(37, 99, 235, 0.18); --grid: #E5E5E5;
-    --st-act-bg: rgba(59, 130, 246, 0.15); --st-act-fg: #1D4ED8;
-    --st-done-bg: rgba(34, 197, 94, 0.15); --st-done-fg: #15803D;
-    --st-fail-bg: rgba(239, 68, 68, 0.12); --st-fail-fg: #B91C1C; --st-fail-border: rgba(239, 68, 68, 0.4);
-    --lit: #C2410C; --lit-bg: rgba(224, 86, 26, 0.10); --lit-border: rgba(224, 86, 26, 0.45);
-    --loop-bg: rgba(236, 72, 153, 0.10); --loop-fg: #9D174D;
-    --ct-loop-frame: rgba(252, 231, 243, 0.5); --ct-loop-border: #D9A3BE;
-    --log-fg: #E5E5E5;
+    --ground: #EEECE8; --panel: #FFFFFF; --raise: #F4F2EE; --hover: #EFECE7; --fg: #1A1714; --mfg: #655D55;
+    --line: rgba(0, 0, 0, 0.06); --seg: #E2DED8;
+    --t-w: #B5460F; --t-w-bg: rgba(224, 86, 26, 0.10); --t-r: #1D5FD0; --t-f: #B3261E; --t-d: #1F7A4C; --t-n: #857D74;
+    --btn: #1A1714; --btn-fg: #FFFFFF; --shadow: 0 18px 40px rgba(60, 40, 20, 0.14); --scrim: rgba(40, 30, 20, 0.28);
+    --m1: #B89A82; --m2: #D08850; --m3: #C2410C;
+    --log-bg: #1A1714; --log-fg: #EDE9E3;
 }
 
 .dark {
     color-scheme: dark;
-    --bg: #191919; --fg: #FAFAFA; --card: #232323; --muted: #2E2E2E; --mfg: #A8A8A8;
-    --border: rgba(255, 255, 255, 0.12); --border-strong: rgba(255, 255, 255, 0.2); --primary: #E5E5E5; --pfg: #171717;
-    --sel: #7DB4FF; --on-sel: #0A0A0A; --sel-bg: #2E2E2E; --sel-fg: #FAFAFA; --sel-border: rgba(255, 255, 255, 0.22);
-    --sel-ring: rgba(125, 180, 255, 0.22); --grid: rgba(255, 255, 255, 0.10);
-    --st-act-bg: rgba(59, 130, 246, 0.15); --st-act-fg: #93C5FD;
-    --st-done-bg: rgba(34, 197, 94, 0.15); --st-done-fg: #86EFAC;
-    --st-fail-bg: rgba(239, 68, 68, 0.15); --st-fail-fg: #FCA5A5; --st-fail-border: rgba(239, 68, 68, 0.45);
-    --lit: #FFB27A; --lit-bg: rgba(255, 90, 31, 0.12); --lit-border: rgba(255, 178, 122, 0.45);
-    --loop-bg: rgba(236, 72, 153, 0.14); --loop-fg: #F9A8D4;
-    --ct-loop-frame: rgba(236, 72, 153, 0.06); --ct-loop-border: rgba(249, 168, 212, 0.4);
+    --ground: #0C0B0A; --panel: #161412; --raise: #201D1A; --hover: #25211D; --fg: #F3EFEA; --mfg: #A39B92;
+    --line: rgba(255, 255, 255, 0.06); --seg: #2E2A26;
+    --t-w: #FFB27A; --t-w-bg: rgba(255, 138, 76, 0.13); --t-r: #8AB8FF; --t-f: #FF8E84; --t-d: #6FD49A; --t-n: #8A8279;
+    --btn: #F3EFEA; --btn-fg: #161412; --shadow: 0 20px 50px rgba(0, 0, 0, 0.45); --scrim: rgba(0, 0, 0, 0.5);
+    --m1: #7A5E48; --m2: #D08850; --m3: #FFB27A;
+    --log-bg: #0B0A09; --log-fg: #E8E2DA;
+}
+
+/* The older names, on the V3 tokens (the same in both themes) */
+:root, .dark {
+    --bg: var(--ground); --card: var(--panel); --muted: var(--raise);
+    --border: var(--line); --border-strong: var(--seg); --primary: var(--btn); --pfg: var(--btn-fg);
+    --sel: var(--t-r); --on-sel: var(--btn-fg); --sel-bg: var(--raise); --sel-fg: var(--fg); --sel-border: var(--line);
+    --sel-ring: color-mix(in srgb, var(--t-r) 22%, transparent); --grid: var(--seg);
+    --st-act-bg: color-mix(in srgb, var(--t-r) 14%, transparent); --st-act-fg: var(--t-r);
+    --st-done-bg: color-mix(in srgb, var(--t-d) 14%, transparent); --st-done-fg: var(--t-d);
+    --st-fail-bg: color-mix(in srgb, var(--t-f) 14%, transparent); --st-fail-fg: var(--t-f);
+    --st-fail-border: color-mix(in srgb, var(--t-f) 45%, transparent);
+    --lit: var(--t-w); --lit-bg: var(--t-w-bg); --lit-border: color-mix(in srgb, var(--t-w) 40%, transparent);
+    --loop-bg: color-mix(in srgb, #E0569A 13%, transparent); --loop-fg: color-mix(in srgb, #E0569A 70%, var(--fg));
+    --ct-loop-frame: color-mix(in srgb, #E0569A 5%, transparent); --ct-loop-border: color-mix(in srgb, #E0569A 35%, transparent);
 }
 
 /* The names the screens use, on the mockup's tokens (same in both themes) */
@@ -51,7 +58,7 @@
     --ct-text: var(--fg);
     --ct-text-2: var(--mfg);
     --ct-text-3: var(--mfg);
-    --ct-faint: #9CA3AF;
+    --ct-faint: var(--t-n);
     --ct-accent: var(--sel);
     --ct-accent-soft: var(--sel-bg);
     --ct-accent-ring: var(--sel-border);
@@ -61,12 +68,12 @@
     --ct-canvas-dot: var(--grid);
     --ct-edge: var(--border-strong);
 
-    --ct-done: #1F7A3F;
-    --ct-running: var(--sel);
-    --ct-waiting: #C2410C;
-    --ct-failed: #B91C1C;
-    --ct-idle: #9CA3AF;
-    --ct-connected: #16A34A;
+    --ct-done: var(--t-d);
+    --ct-running: var(--t-r);
+    --ct-waiting: var(--t-w);
+    --ct-failed: var(--t-f);
+    --ct-idle: var(--t-n);
+    --ct-connected: var(--t-d);
 
     --ct-pill-run-bg: var(--st-act-bg); --ct-pill-run: var(--st-act-fg);
     --ct-pill-wait-bg: var(--lit-bg); --ct-pill-wait: var(--lit);
@@ -76,25 +83,25 @@
 
     --ct-kind-trigger-bg: var(--lit-bg); --ct-kind-trigger: var(--lit);
     --ct-kind-agent-bg: var(--st-act-bg); --ct-kind-agent: var(--st-act-fg);
-    --ct-kind-approval-bg: #FEF3C7; --ct-kind-approval: #92400E;
+    --ct-kind-approval-bg: var(--t-w-bg); --ct-kind-approval: var(--t-w);
     --ct-kind-end-bg: var(--muted); --ct-kind-end: var(--mfg);
-    --ct-kind-condition-bg: #EDE9FE; --ct-kind-condition: #5B21B6;
+    --ct-kind-condition-bg: color-mix(in srgb, #8B6CF0 14%, transparent); --ct-kind-condition: color-mix(in srgb, #8B6CF0 75%, var(--fg));
     --ct-kind-forEach-bg: var(--loop-bg); --ct-kind-forEach: var(--loop-fg);
-    --ct-kind-action-bg: #CCFBF1; --ct-kind-action: #115E59;
+    --ct-kind-action-bg: color-mix(in srgb, #2BA89A 14%, transparent); --ct-kind-action: color-mix(in srgb, #2BA89A 75%, var(--fg));
     --ct-kind-parallel-bg: var(--muted); --ct-kind-parallel: var(--mfg);
-    --ct-kind-team-bg: #E0E7FF; --ct-kind-team: #3730A3;
-    --ct-kind-launch-bg: #FCE7F3; --ct-kind-launch: #9D174D;
-    --ct-kind-switch-bg: #EDE9FE; --ct-kind-switch: #5B21B6;
+    --ct-kind-team-bg: color-mix(in srgb, #6C7CF0 14%, transparent); --ct-kind-team: color-mix(in srgb, #6C7CF0 75%, var(--fg));
+    --ct-kind-launch-bg: var(--loop-bg); --ct-kind-launch: var(--loop-fg);
+    --ct-kind-switch-bg: var(--ct-kind-condition-bg); --ct-kind-switch: var(--ct-kind-condition);
 
     --ct-wait-card-bg: var(--lit-bg); --ct-wait-card-border: var(--lit-border);
-    --ct-approve: #1F7A3F;
+    --ct-approve: var(--btn);
     --ct-danger-border: var(--st-fail-border); --ct-danger: var(--st-fail-fg);
 
-    --ct-log-bg: #0B0B0C; --ct-log: var(--log-fg, #E5E5E5); --ct-log-time: #9CA3AF;
+    --ct-log-bg: var(--log-bg); --ct-log: var(--log-fg); --ct-log-time: #A39B92;
     --ct-log-ok: #86EFAC; --ct-log-err: #FCA5A5; --ct-log-wait: #FDBA74; --ct-log-run: #93C5FD;
 
-    --ct-shadow: 0 1px 3px rgba(17, 24, 39, 0.06);
-    --radius: 0.5rem;
+    --ct-shadow: 0 0 0 1px var(--line);
+    --radius: 0.75rem;
 }
 
 /* shadcn's tokens: --card, --muted, --border and --primary are already the mockup's; these fill in the rest */
@@ -141,6 +148,22 @@
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) * 1.25);
 
+    --color-ground: var(--ground);
+    --color-panel: var(--panel);
+    --color-raise: var(--raise);
+    --color-hover: var(--hover);
+    --color-seg: var(--seg);
+    --color-line: var(--line);
+    --color-mfg: var(--mfg);
+    --color-t-w: var(--t-w);
+    --color-t-r: var(--t-r);
+    --color-t-f: var(--t-f);
+    --color-t-d: var(--t-d);
+    --color-t-n: var(--t-n);
+    --color-btn: var(--btn);
+    --color-btn-fg: var(--btn-fg);
+    --color-scrim: var(--scrim);
+    --shadow-float: var(--shadow);
     --color-ct-page: var(--ct-page);
     --color-ct-surface: var(--ct-surface);
     --color-ct-subtle: var(--ct-subtle);
@@ -197,16 +220,20 @@
     /* A white card with a thin border, the mockup's main block */
     .ct-card {
         background: var(--ct-surface);
-        border: 1px solid var(--ct-border);
-        border-radius: 10px;
+        border: 0;
+        border-radius: 16px;
+        box-shadow: 0 0 0 1px var(--line);
+    }
+    /* A block raised inside a panel */
+    .ct-raised {
+        background: var(--raise);
+        border-radius: 14px;
     }
     /* The small uppercase heading over lists and panes */
     .ct-eyebrow {
-        font-size: 12px;
+        font-size: 13px;
         font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--ct-text-3);
+        color: var(--mfg);
     }
     .ct-label {
         font-size: 13px;
@@ -223,44 +250,49 @@
         gap: 6px;
         height: 38px;
         padding: 0 14px;
-        border-radius: 8px;
-        border: 1px solid var(--ct-control);
-        background: var(--ct-surface);
-        color: var(--ct-text);
+        border-radius: 12px;
+        border: 0;
+        background: var(--raise);
+        color: var(--fg);
         font-weight: 500;
         white-space: nowrap;
+        transition: background 0.2s ease, color 0.2s ease, opacity 0.2s ease;
     }
-    .ct-btn:hover:not(:disabled) { background: var(--ct-subtle); }
+    .ct-btn:hover:not(:disabled) { background: var(--hover); }
     .ct-btn:disabled { opacity: 0.55; }
-    .ct-btn-sm { height: 34px; padding: 0 12px; }
+    .ct-btn-sm { height: 34px; padding: 0 12px; border-radius: 10px; }
     .ct-btn-primary { border: 0; background: var(--primary); color: var(--pfg); font-weight: 600; }
     .ct-btn-primary:hover:not(:disabled) { background: var(--primary); opacity: 0.9; }
-    .ct-btn-approve { border: 0; background: var(--ct-approve); color: #FFFFFF; font-weight: 600; }
-    .ct-btn-approve:hover:not(:disabled) { background: var(--ct-approve); filter: brightness(1.08); }
-    .ct-btn-danger { border-color: var(--ct-danger-border); color: var(--ct-danger); }
+    .ct-btn-approve { border: 0; background: var(--btn); color: var(--btn-fg); font-weight: 600; }
+    .ct-btn-approve:hover:not(:disabled) { background: var(--btn); opacity: 0.9; }
+    .ct-btn-danger { color: var(--ct-danger); }
     /* The confirming button of a confirmation that deletes something */
     .ct-btn-danger-solid { border: 0; background: var(--ct-failed); color: #FFFFFF; font-weight: 600; }
     .ct-btn-danger-solid:hover:not(:disabled) { background: var(--ct-failed); filter: brightness(1.08); }
-    .ct-btn-ghost { border-color: transparent; background: transparent; }
+    .ct-btn-ghost { background: transparent; color: var(--mfg); }
+    .ct-btn-ghost:hover:not(:disabled) { color: var(--fg); }
 
     .ct-input {
         height: 40px;
         padding: 0 12px;
-        border: 1px solid var(--ct-control);
-        border-radius: 8px;
-        background: var(--ct-surface);
-        color: var(--ct-text);
+        border: 1px solid transparent;
+        border-radius: 10px;
+        background: var(--raise);
+        color: var(--fg);
         width: 100%;
     }
-    .ct-input:focus { outline: 2px solid var(--ct-focus); border-color: var(--ct-accent); }
-    .ct-input[readonly] { background: var(--ct-subtle); }
+    .ct-input:focus { outline: 2px solid var(--ct-focus); border-color: var(--t-r); }
+    .ct-input[readonly] { color: var(--mfg); }
+    /* A section of a form, as on the V3 canvas: a faint tile its fields stand out on */
+    .ct-tile { border-radius: 16px; background: color-mix(in srgb, var(--raise) 55%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
 
     .ct-pill {
         display: inline-flex;
         align-items: center;
         font-size: 12px;
         font-weight: 600;
-        padding: 3px 10px;
+        height: 24px;
+        padding: 0 10px;
         border-radius: 12px;
         white-space: nowrap;
     }
@@ -276,33 +308,34 @@
         align-items: center;
         gap: 10px;
         width: 100%;
-        padding: 8px 10px;
-        border-radius: 8px;
+        padding: 6px 10px;
+        border-radius: 12px;
         text-align: left;
-        color: var(--ct-text);
+        color: var(--fg);
+        transition: background 0.2s ease;
     }
-    .ct-row:hover { background: var(--ct-subtle); }
+    .ct-row:hover { background: var(--hover); }
     .ct-row[aria-current='true'], .ct-row[aria-current='page'] {
-        background: var(--ct-accent-soft);
-        color: var(--ct-accent-text);
-        box-shadow: inset 0 0 0 1px var(--ct-accent-ring);
+        background: var(--raise);
+        box-shadow: inset 0 0 0 1px var(--line);
     }
 
     /* Filter chips, round */
     .ct-chip {
-        min-height: 32px;
-        padding: 0 12px;
-        border-radius: 16px;
+        min-height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
         font-size: 12px;
-        font-weight: 600;
-        background: var(--card);
+        font-weight: 500;
+        background: var(--raise);
         color: var(--mfg);
-        border: 1px solid var(--border-strong);
+        border: 0;
+        transition: background 0.2s ease, color 0.2s ease;
     }
+    .ct-chip:hover { color: var(--fg); }
     .ct-chip[aria-pressed='true'] {
-        background: var(--ct-accent-soft);
-        color: var(--ct-accent-text);
-        border-color: var(--ct-accent-ring);
+        background: var(--fg);
+        color: var(--panel);
     }
 
     /* The dotted canvas graphs are drawn on */
@@ -319,10 +352,42 @@
         padding: 12px;
         background: var(--ct-log-bg);
         color: var(--ct-log);
-        border-radius: 8px;
+        border-radius: 12px;
         font-family: var(--font-mono);
         font-size: 12px;
         line-height: 1.7;
         overflow-x: auto;
     }
+}
+
+/* The V3 canvas's motion: panels that enter, cards that pop, a bead that breathes, a running bar */
+@keyframes enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.enter { animation: enter 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+.pop { animation: pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.fade { animation: fade 0.25s ease backwards; }
+@keyframes bead-pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--pc, transparent); } 55% { box-shadow: 0 0 0 7px transparent; } }
+.pulse { animation: bead-pulse 2.4s ease-in-out infinite; }
+.lift { transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.2s ease; }
+.lift:hover { transform: translateY(-2px); }
+.run-seg { background-image: linear-gradient(90deg, transparent 0, rgba(255, 255, 255, 0.6) 50%, transparent 100%); background-size: 60% 100%; background-repeat: no-repeat; animation: sweep 1.5s ease-in-out infinite; }
+@keyframes sweep { from { background-position: -150% 0; } to { background-position: 250% 0; } }
+@keyframes v3-spin { to { transform: rotate(360deg); } }
+.v3-spin { animation: v3-spin 0.9s linear infinite; }
+.typing { display: inline-flex; gap: 3px; align-items: center; }
+.typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--t-r); animation: typing 1.2s ease-in-out infinite; }
+.typing i:nth-child(2) { animation-delay: 0.15s; }
+.typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-4px); opacity: 1; } }
+/* The logo: its gear turns, faster while agents work; the loop flows and its agents pulse */
+@keyframes sk-spin { to { transform: rotate(360deg); } }
+@keyframes sk-flow { to { stroke-dashoffset: -12; } }
+@keyframes sk-pulse { 0%, 45%, 100% { transform: scale(1); } 15% { transform: scale(1.4); } }
+.sk-gear { transform-box: view-box; transform-origin: 32px 32px; animation: sk-spin linear infinite; }
+.sk-flow { animation: sk-flow linear infinite; }
+.sk-node { transform-box: fill-box; transform-origin: center; animation: sk-pulse ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    .enter, .pop, .fade, .pulse, .run-seg, .v3-spin, .typing i, .sk-gear, .sk-flow, .sk-node { animation: none !important; }
+    .lift, .ct-btn, .ct-chip, .ct-row { transition: none; }
 }

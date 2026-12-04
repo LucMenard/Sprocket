@@ -2,12 +2,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Redo2, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { PanelGap } from '@/components/PanelGap'
+import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { FlowGraph, KindIcon } from '@/components/FlowGraph'
 import { designSub, edgeKey, KINDS, workflowFlow } from '@/lib/flow'
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useAgents } from '@/features/agents/useAgents'
+import { useRuns } from '@/features/runs/useRuns'
 import { api, type AgentType, type AppError, type StepKind, type Workflow, type WorkflowDraft } from '@/lib/api'
-import { allSteps, findPlace } from '@/lib/steps'
+import { findPlace } from '@/lib/steps'
 import { draftProblems, useWorkflowDraft } from './useWorkflowDraft'
 import { useWorkflows } from './useWorkflows'
 import { WorkflowInspector } from './WorkflowInspector'
@@ -19,7 +21,7 @@ const PALETTE: StepKind[] = ['agent', 'team', 'condition', 'switch', 'forEach', 
  * is missing; a disabled button can't show a tooltip, so it stays focusable and refuses the click itself.
  */
 /** The trigger node's subtitle: what starts the workflow, in a few words. */
-function triggerSub(d: WorkflowDraft): string {
+function triggerSub(d: Pick<WorkflowDraft, 'offerInTracket' | 'forRequests' | 'offerForPullRequests' | 'triggers'>): string {
   const parts = [d.offerInTracket || (d.forRequests && !d.offerForPullRequests) ? 'Tracket' : 'By hand']
   if (d.offerForPullRequests) parts.push('pull requests')
   const schedules = d.triggers.filter((t) => t.schedule != null).length
@@ -70,6 +72,7 @@ export function WorkflowsView() {
   const { data, error } = useWorkflows()
   const shared = useAgents().data?.agents ?? []
   const workflows = data?.workflows ?? []
+  const runs = useRuns().data ?? []
   const problems = data?.problems ?? []
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [nodeByWorkflow, setNodeByWorkflow] = useState<Record<string, string>>({})
@@ -180,68 +183,20 @@ export function WorkflowsView() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-ct-border bg-ct-surface px-5 py-2.5">
-        <div className="flex min-w-0 flex-[1_1_320px] items-center gap-2">
-          <span className="flex min-h-9 items-center text-[13px] text-ct-text-2">Workflows</span>
-          {draft && (
-            <>
-              <span aria-hidden className="text-ct-faint">
-                /
-              </span>
-              <h1 className="truncate text-[17px] font-bold">{draft.name || 'Untitled'}</h1>
-              <span className="rounded-xl px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap" style={{ background: 'var(--ct-pill-none-bg)', color: 'var(--ct-pill-none)' }}>
-                {editing.dirty ? 'Unsaved changes' : draft.offerInTracket ? 'Offered in Tracket' : 'Not in Tracket'}
-              </span>
-            </>
-          )}
-          {problem && <span className="text-[13px] text-ct-failed">{problem}</span>}
-        </div>
-        {saved && (
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              className="ct-btn ct-btn-danger"
-              disabled={remove.isPending}
-              onClick={() => (remove.reset(), setConfirming({ type: 'delete' }))}
-            >
-              Delete
-            </button>
-            <button type="button" className="ct-btn" onClick={() => void api.openWorkflowFile(saved.file)}>
-              Open file
-            </button>
-            <div role="group" aria-label="History" className="flex">
-              <button type="button" className="ct-btn ct-btn-ghost px-2.5" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!editing.canUndo} onClick={editing.undo}>
-                <Undo2 className="size-4" />
-              </button>
-              <button type="button" className="ct-btn ct-btn-ghost px-2.5" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" disabled={!editing.canRedo} onClick={editing.redo}>
-                <Redo2 className="size-4" />
-              </button>
-            </div>
-            {editing.dirty && (
-              <button type="button" className="ct-btn" onClick={() => (save.reset(), editing.discard())}>
-                Discard
-              </button>
-            )}
-            <SaveButton dirty={editing.dirty} busy={save.isPending} blockers={blockers} onSave={() => save.mutate()} />
-          </div>
-        )}
-      </div>
-      {error && <p className="p-3 text-ct-failed">{(error as unknown as AppError).message}</p>}
-
+    <div className="flex h-full min-h-0">
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel id="wf-list" defaultSize="22%" minSize="16%">
-          <aside className="flex h-full flex-col gap-[18px] overflow-y-auto bg-ct-surface px-3.5 py-4">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="ct-eyebrow">Workflows</span>
-                <button type="button" className="ct-btn ct-btn-ghost h-7 px-2 text-xs" onClick={() => setNewName('')}>
-                  + New
+        <ResizablePanel id="wf-list" defaultSize="20%" minSize="14%" maxSize="35%">
+          <section aria-label="Workflows" className="flex h-full flex-col gap-4 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-3.5">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2.5">
+                <h1 className="flex-1 text-base font-semibold">Workflows</h1>
+                <button type="button" className="ct-btn ct-btn-sm" onClick={() => setNewName('')}>
+                  New
                 </button>
               </div>
               {newName !== null && (
                 <form
-                  className="flex gap-1.5"
+                  className="mb-2 flex gap-1.5"
                   onSubmit={(e) => {
                     e.preventDefault()
                     if (newName.trim()) create.mutate(newName)
@@ -253,59 +208,31 @@ export function WorkflowsView() {
                   </button>
                 </form>
               )}
-              {workflows.map((w) => (
-                <button key={w.id} type="button" className="ct-row min-h-[52px] border border-ct-border" aria-current={w.id === saved?.id ? 'true' : undefined} onClick={() => pick(w.id)}>
-                  <KindIcon kind="trigger" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate font-semibold">{w.name}</span>
-                    <span className="truncate text-xs text-ct-text-3">
-                      {allSteps(w.steps).length} steps · {w.agents.length} agent types
+              {workflows.map((w) => {
+                const count = runs.filter((r) => r.workflowId === w.id).length
+                return (
+                  <button key={w.id} type="button" className="ct-row min-h-[52px]" aria-current={w.id === saved?.id ? 'true' : undefined} onClick={() => pick(w.id)}>
+                    <span className="flex min-w-0 flex-1 flex-col gap-px">
+                      <span className="truncate font-semibold">{w.name}</span>
+                      <span className="truncate text-xs text-[var(--mfg)]">{triggerSub(w)}</span>
                     </span>
-                  </span>
-                </button>
-              ))}
+                    <span className="text-xs whitespace-nowrap text-[var(--mfg)]" title="Of the latest 100 runs">
+                      {count} run{count === 1 ? '' : 's'}
+                    </span>
+                  </button>
+                )
+              })}
               {problems.map((p) => (
-                <div key={p.file} className="rounded-lg border p-2.5 text-xs" style={{ borderColor: 'var(--ct-danger-border)' }}>
+                <div key={p.file} className="rounded-xl bg-[var(--t-f-bg)] p-2.5 text-xs">
                   <p className="font-semibold break-all ct-mono">{p.file.split(/[\\/]/).at(-1)}</p>
-                  <p style={{ color: 'var(--ct-danger)' }}>{p.message}</p>
+                  <p className="text-[var(--t-f)]">{p.message}</p>
                 </div>
               ))}
             </div>
 
             {draft && (
-              <div className="flex flex-col gap-2 border-t border-ct-border pt-3.5">
-                <span className="ct-eyebrow">Add a node</span>
-                {PALETTE.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="flex min-h-[52px] items-center gap-2.5 rounded-[10px] border border-ct-border bg-ct-surface px-2.5 py-2 text-left hover:bg-ct-subtle"
-                    onClick={() => {
-                      // After the selected node, next to it: first after the trigger, last before the end
-                      const place = findPlace(draft.steps, node)
-                      const slot = place
-                        ? { parent: place.parent?.id ?? null, branch: place.branch, lane: place.lane, index: place.index + 1 }
-                        : { parent: null, branch: null, index: node === '$trigger' ? 0 : draft.steps.length }
-                      // An action is best done by an agent that has MCP servers
-                      const agent = kind === 'action' ? (agents.find((a) => a.mcp.length) ?? agents[0]) : agents[0]
-                      const id = editing.addStep(kind, slot, agent?.id ?? null, agents.map((a) => a.id))
-                      if (id) select(id)
-                    }}
-                  >
-                    <KindIcon kind={kind} />
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-semibold">{KINDS[kind].label}</span>
-                      <span className="text-xs text-ct-text-3">{KINDS[kind].help}</span>
-                    </span>
-                  </button>
-                ))}
-                <p className="text-xs text-ct-text-3">Added after the selected node, in its branch or loop.</p>
-              </div>
-            )}
-
-            {draft && (
-              <div className="flex flex-col gap-2.5 border-t border-ct-border pt-3.5">
-                <span className="ct-eyebrow">Workflow settings</span>
+              <div className="ct-tile flex flex-col gap-2.5 p-3.5">
+                <span className="text-[13px] font-semibold">Workflow settings</span>
                 <label className="flex flex-col gap-1.5">
                   <span className="ct-label">Name</span>
                   <input className="ct-input" value={draft.name} onChange={(e) => editing.setField('name', e.target.value)} />
@@ -328,7 +255,7 @@ export function WorkflowsView() {
                   <input type="checkbox" className="mt-0.5 size-4" checked={draft.board} onChange={(e) => editing.setField('board', e.target.checked)} />
                   <span className="flex flex-col gap-0.5">
                     <span className="font-medium">Board</span>
-                    <span className="text-xs text-ct-text-3">Notes its agents and you share during a run</span>
+                    <span className="text-xs text-[var(--mfg)]">Notes its agents and you share during a run</span>
                   </span>
                 </label>
                 <div className="flex flex-col gap-1.5">
@@ -365,7 +292,7 @@ export function WorkflowsView() {
                     />
                     asks per step at most
                   </label>
-                  <span className="text-xs text-ct-text-3">
+                  <span className="text-xs text-[var(--mfg)]">
                     An agent asks another agent type a question with ask_agent; the answer comes back to it. None pressed: nobody can be asked.
                   </span>
                 </div>
@@ -379,7 +306,7 @@ export function WorkflowsView() {
                         ['minutes', 'minutes', 1],
                       ] as const
                     ).map(([key, label, step]) => (
-                      <label key={key} className="flex flex-col gap-1 text-xs text-ct-text-3">
+                      <label key={key} className="flex flex-col gap-1 text-xs text-[var(--mfg)]">
                         <input
                           type="number"
                           min={step}
@@ -392,51 +319,115 @@ export function WorkflowsView() {
                       </label>
                     ))}
                   </div>
-                  <span className="text-xs text-ct-text-3">The most a team step may use, for each member. A team step can ask for less.</span>
+                  <span className="text-xs text-[var(--mfg)]">The most a team step may use, for each member. A team step can ask for less.</span>
                 </div>
               </div>
             )}
-          </aside>
+          </section>
         </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel id="wf-graph" defaultSize="50%" minSize="28%">
-          <main className="ct-canvas relative h-full overflow-hidden">
-            {flow && (
-              <FlowGraph
-                key={saved?.id}
-                mode="design"
-                flow={flow}
-                selected={node}
-                onSelect={select}
-                onConnect={(from, to, port) => {
-                  const why = editing.connect(from, to, port)
-                  setLinkError(why)
-                  if (!why) select(to)
-                }}
-                onPlace={(id, at) => {
-                  editing.place(id, at)
-                  select(id)
-                }}
-                onResetLayout={Object.keys(draft?.layout ?? {}).length ? editing.resetLayout : undefined}
-                selectedLink={link}
-                onSelectLink={setLink}
-              >
-                <div className="ct-card inline-flex items-center gap-2 px-3 py-2 text-[13px]">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ct-pill-pass)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M8 12.5l2.5 2.5L16 9.5" />
-                  </svg>
-                  <span>
-                    <strong className="font-semibold">{editing.dirty ? 'Checked on save' : 'Valid'}</strong> · {flow.nodes.length} nodes · {flow.edges.length} links
+        <PanelGap />
+        <ResizablePanel id="wf-editor" defaultSize="54%" minSize="30%">
+          <section aria-label="Workflow editor" className="flex h-full min-w-0 flex-col gap-3.5 rounded-[22px] bg-[var(--panel)] p-[18px]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5">
+                <h2 className="truncate text-lg font-semibold">{draft ? draft.name || 'Untitled' : 'Workflows'}</h2>
+                {draft && (
+                  <span className="truncate text-xs text-[var(--mfg)]">
+                    {editing.dirty ? 'Unsaved changes' : `Starts on: ${triggerSub(draft)}`}
+                    {problem && <span className="ml-2 text-[var(--t-f)]">{problem}</span>}
                   </span>
+                )}
+              </div>
+              {saved && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div role="group" aria-label="History" className="flex">
+                    <button type="button" className="ct-btn ct-btn-ghost px-2.5" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!editing.canUndo} onClick={editing.undo}>
+                      <Undo2 className="size-4" />
+                    </button>
+                    <button type="button" className="ct-btn ct-btn-ghost px-2.5" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" disabled={!editing.canRedo} onClick={editing.redo}>
+                      <Redo2 className="size-4" />
+                    </button>
+                  </div>
+                  <button type="button" className="ct-btn ct-btn-ghost ct-btn-danger" disabled={remove.isPending} onClick={() => (remove.reset(), setConfirming({ type: 'delete' }))}>
+                    Delete
+                  </button>
+                  <button type="button" className="ct-btn" onClick={() => void api.openWorkflowFile(saved.file)}>
+                    Open file
+                  </button>
+                  {editing.dirty && (
+                    <button type="button" className="ct-btn" onClick={() => (save.reset(), editing.discard())}>
+                      Discard
+                    </button>
+                  )}
+                  <SaveButton dirty={editing.dirty} busy={save.isPending} blockers={blockers} onSave={() => save.mutate()} />
                 </div>
-              </FlowGraph>
+              )}
+            </div>
+            {error && <p className="text-[13px] text-[var(--t-f)]">{(error as unknown as AppError).message}</p>}
+            {draft && (
+              <div role="group" aria-label="Add a block after the selected one" className="flex flex-wrap gap-1.5">
+                {PALETTE.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="ct-chip flex items-center gap-1.5"
+                    title={`${KINDS[kind].help}. Added after the selected block, in its branch or loop.`}
+                    onClick={() => {
+                      // After the selected node, next to it: first after the trigger, last before the end
+                      const place = findPlace(draft.steps, node)
+                      const slot = place
+                        ? { parent: place.parent?.id ?? null, branch: place.branch, lane: place.lane, index: place.index + 1 }
+                        : { parent: null, branch: null, index: node === '$trigger' ? 0 : draft.steps.length }
+                      // An action is best done by an agent that has MCP servers
+                      const agent = kind === 'action' ? (agents.find((a) => a.mcp.length) ?? agents[0]) : agents[0]
+                      const id = editing.addStep(kind, slot, agent?.id ?? null, agents.map((a) => a.id))
+                      if (id) select(id)
+                    }}
+                  >
+                    <KindIcon kind={kind} size={18} />
+                    {KINDS[kind].label}
+                  </button>
+                ))}
+              </div>
             )}
-          </main>
+            <main className="ct-canvas relative min-h-0 flex-1 overflow-hidden rounded-[16px]">
+              {flow && (
+                <FlowGraph
+                  key={saved?.id}
+                  mode="design"
+                  flow={flow}
+                  selected={node}
+                  onSelect={select}
+                  onConnect={(from, to, port) => {
+                    const why = editing.connect(from, to, port)
+                    setLinkError(why)
+                    if (!why) select(to)
+                  }}
+                  onPlace={(id, at) => {
+                    editing.place(id, at)
+                    select(id)
+                  }}
+                  onResetLayout={Object.keys(draft?.layout ?? {}).length ? editing.resetLayout : undefined}
+                  selectedLink={link}
+                  onSelectLink={setLink}
+                >
+                  <div className="inline-flex items-center gap-2 rounded-xl bg-[var(--panel)] px-3 py-2 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--t-d)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M8 12.5l2.5 2.5L16 9.5" />
+                    </svg>
+                    <span>
+                      <strong className="font-semibold">{editing.dirty ? 'Checked on save' : 'Valid'}</strong> · {flow.nodes.length} blocks · {flow.edges.length} links
+                    </span>
+                  </div>
+                </FlowGraph>
+              )}
+            </main>
+          </section>
         </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel id="wf-inspector" defaultSize="28%" minSize="20%">
-          <aside aria-label="Node settings" className="h-full overflow-y-auto bg-ct-surface px-4 py-[18px]">
+        <PanelGap />
+        <ResizablePanel id="wf-settings" defaultSize="26%" minSize="18%" maxSize="45%">
+          <aside aria-label="Block settings" className="h-full overflow-y-auto rounded-[22px] bg-[var(--panel)] p-5">
             {draft && flow && (
               <WorkflowInspector
                 draft={draft}
