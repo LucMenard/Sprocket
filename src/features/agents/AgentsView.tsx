@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { X } from 'lucide-react'
+import { PanelGap } from '@/components/PanelGap'
+import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Bead, Pill } from '@/features/runs/look'
 import { useRuns } from '@/features/runs/useRuns'
 import { useRunSelection } from '@/features/runs/useRunSelection'
@@ -10,7 +12,6 @@ import { workLabel } from '@/lib/format'
 import { useNav } from '@/lib/nav'
 import { useAgentSignals, useMcpServers, useProposals } from '@/lib/queries'
 import { agentOf, allSteps } from '@/lib/steps'
-import { cn } from '@/lib/utils'
 import { AgentEditor } from './AgentEditor'
 import { AppliedChanges } from './AppliedChanges'
 import { ProposalCard } from './ProposalCard'
@@ -103,127 +104,134 @@ export function AgentsView() {
     </button>
   )
 
-  return (
-    <div className="flex h-full min-h-0 gap-3.5">
-      <section
-        aria-label="Agent types"
-        className={cn('flex min-h-0 flex-col gap-1 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-3.5', isOpen ? 'w-[clamp(240px,22%,300px)] flex-none' : 'min-w-0 flex-1')}
-      >
-        <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2.5">
-          <h1 className="text-base font-semibold">Agents</h1>
-          <span className="flex-1 truncate text-xs text-[var(--mfg)]">
-            {shared.length} type{shared.length === 1 ? '' : 's'} · {busyCount} at work
-          </span>
-          <button type="button" className="ct-btn ct-btn-sm" onClick={() => setNewName('')}>
-            New
+  const list = (
+    <section
+      aria-label="Agent types"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-3.5"
+    >
+      <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2.5">
+        <h1 className="text-base font-semibold">Agents</h1>
+        <span className="flex-1 truncate text-xs text-[var(--mfg)]">
+          {shared.length} type{shared.length === 1 ? '' : 's'} · {busyCount} at work
+        </span>
+        <button type="button" className="ct-btn ct-btn-sm" onClick={() => setNewName('')}>
+          New
+        </button>
+      </div>
+      {newName !== null && (
+        <form
+          className="flex gap-1.5 px-1 pb-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (newName.trim()) create.mutate(newName)
+          }}
+        >
+          <input className="ct-input h-9" autoFocus placeholder="reviewer" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <button type="submit" className="ct-btn ct-btn-sm ct-btn-primary" disabled={create.isPending}>
+            Create
           </button>
-        </div>
-        {newName !== null && (
-          <form
-            className="flex gap-1.5 px-1 pb-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (newName.trim()) create.mutate(newName)
-            }}
-          >
-            <input className="ct-input h-9" autoFocus placeholder="reviewer" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            <button type="submit" className="ct-btn ct-btn-sm ct-btn-primary" disabled={create.isPending}>
-              Create
-            </button>
-          </form>
-        )}
-        {create.error && <p className="px-2 pb-2 text-xs text-[var(--t-f)]">{create.error.message}</p>}
-        {agents.error && <p className="px-2 pb-2 text-xs text-[var(--t-f)]">{(agents.error as unknown as AppError).message}</p>}
+        </form>
+      )}
+      {create.error && <p className="px-2 pb-2 text-xs text-[var(--t-f)]">{create.error.message}</p>}
+      {agents.error && <p className="px-2 pb-2 text-xs text-[var(--t-f)]">{(agents.error as unknown as AppError).message}</p>}
 
-        {isOpen ? (
-          shared.map((a) => {
-            const st = stateOf(a.id)
-            return (
-              <button key={a.id} type="button" className="ct-row min-h-[52px]" aria-current={a === current ? 'true' : undefined} onClick={() => setSelected(`shared/${a.id}`)}>
-                <Initial name={a.id} size={28} />
-                <span className="flex min-w-0 flex-1 flex-col gap-px">
-                  <span className="truncate font-semibold">{a.id}</span>
-                  <span className="truncate text-xs text-[var(--mfg)]">
-                    {a.model} · {st.label}
-                  </span>
+      {isOpen ? (
+        shared.map((a) => {
+          const st = stateOf(a.id)
+          return (
+            <button key={a.id} type="button" className="ct-row min-h-[52px]" aria-current={a === current ? 'true' : undefined} onClick={() => setSelected(`shared/${a.id}`)}>
+              <Initial name={a.id} size={28} />
+              <span className="flex min-w-0 flex-1 flex-col gap-px">
+                <span className="truncate font-semibold">{a.id}</span>
+                <span className="truncate text-xs text-[var(--mfg)]">
+                  {a.model} · {st.label}
                 </span>
-                <SignalCount count={signals[a.id]?.length ?? 0} />
-                <Bead state={st.state} size={8} />
+              </span>
+              <SignalCount count={signals[a.id]?.length ?? 0} />
+              <Bead state={st.state} size={8} />
+            </button>
+          )
+        })
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 p-1">
+          {shared.map((a) => {
+            const st = stateOf(a.id)
+            const used = usedCount(a.id)
+            return (
+              <button key={a.id} type="button" className="lift flex flex-col gap-2.5 rounded-[18px] bg-[var(--raise)] p-4 text-left" onClick={() => setSelected(`shared/${a.id}`)}>
+                <span className="flex items-center gap-2.5">
+                  <Initial name={a.id} size={32} />
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{a.id}</span>
+                  <Bead state={st.state} size={8} />
+                  <span className="text-xs text-[var(--mfg)]">{st.label}</span>
+                </span>
+                <span className="line-clamp-2 text-[13px] leading-normal text-[var(--mfg)]">{a.description || 'No description.'}</span>
+                <span className="flex flex-wrap gap-1">
+                  {(a.mcp.length ? a.mcp : a.tools.slice(0, 4)).map((t) => (
+                    <span key={t} className="rounded-lg bg-[var(--panel)] px-2 py-0.5 text-xs ct-mono">
+                      {t}
+                    </span>
+                  ))}
+                  {!a.mcp.length && !a.tools.length && <span className="text-xs text-[var(--mfg)]">All of Claude Code's tools</span>}
+                </span>
+                <span className="flex gap-3 text-xs text-[var(--mfg)]">
+                  <span className="ct-mono">{a.model}</span>
+                  <span className="ml-auto">
+                    {used} workflow{used === 1 ? '' : 's'}
+                  </span>
+                  {(signals[a.id]?.length ?? 0) > 0 && <SignalCount count={signals[a.id].length} />}
+                </span>
               </button>
             )
-          })
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 p-1">
-            {shared.map((a) => {
-              const st = stateOf(a.id)
-              const used = usedCount(a.id)
-              return (
-                <button key={a.id} type="button" className="lift flex flex-col gap-2.5 rounded-[18px] bg-[var(--raise)] p-4 text-left" onClick={() => setSelected(`shared/${a.id}`)}>
-                  <span className="flex items-center gap-2.5">
-                    <Initial name={a.id} size={32} />
-                    <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{a.id}</span>
-                    <Bead state={st.state} size={8} />
-                    <span className="text-xs text-[var(--mfg)]">{st.label}</span>
-                  </span>
-                  <span className="line-clamp-2 text-[13px] leading-normal text-[var(--mfg)]">{a.description || 'No description.'}</span>
-                  <span className="flex flex-wrap gap-1">
-                    {(a.mcp.length ? a.mcp : a.tools.slice(0, 4)).map((t) => (
-                      <span key={t} className="rounded-lg bg-[var(--panel)] px-2 py-0.5 text-xs ct-mono">
-                        {t}
-                      </span>
-                    ))}
-                    {!a.mcp.length && !a.tools.length && <span className="text-xs text-[var(--mfg)]">All of Claude Code's tools</span>}
-                  </span>
-                  <span className="flex gap-3 text-xs text-[var(--mfg)]">
-                    <span className="ct-mono">{a.model}</span>
-                    <span className="ml-auto">
-                      {used} workflow{used === 1 ? '' : 's'}
-                    </span>
-                    {(signals[a.id]?.length ?? 0) > 0 && <SignalCount count={signals[a.id].length} />}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-        {agents.data?.problems.map((p) => (
-          <p key={p.file} className="mx-2 rounded-xl bg-[var(--t-f-bg)] p-2 text-xs text-[var(--t-f)]">
-            {p.file.split(/[\\/]/).at(-1)}: {p.message}
-          </p>
-        ))}
+          })}
+        </div>
+      )}
+      {agents.data?.problems.map((p) => (
+        <p key={p.file} className="mx-2 rounded-xl bg-[var(--t-f-bg)] p-2 text-xs text-[var(--t-f)]">
+          {p.file.split(/[\\/]/).at(-1)}: {p.message}
+        </p>
+      ))}
 
-        {local.length > 0 && (
-          <>
-            <span className="mt-3 px-2 pb-1 text-xs font-semibold text-[var(--mfg)]">In workflow files</span>
-            {local.map(({ workflow, agent }) => {
-              const key = `local/${workflow.id}/${agent.id}`
-              return (
-                <button key={key} type="button" className="ct-row min-h-[52px]" aria-current={isOpen && key === selected ? 'true' : undefined} onClick={() => setSelected(key)}>
-                  <Initial name={agent.id} size={28} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-px">
-                    <span className="truncate font-semibold">{agent.id}</span>
-                    <span className="truncate text-xs text-[var(--mfg)]">
-                      {agent.model} · {workflow.name}
-                    </span>
+      {local.length > 0 && (
+        <>
+          <span className="mt-3 px-2 pb-1 text-xs font-semibold text-[var(--mfg)]">In workflow files</span>
+          {local.map(({ workflow, agent }) => {
+            const key = `local/${workflow.id}/${agent.id}`
+            return (
+              <button key={key} type="button" className="ct-row min-h-[52px]" aria-current={isOpen && key === selected ? 'true' : undefined} onClick={() => setSelected(key)}>
+                <Initial name={agent.id} size={28} />
+                <span className="flex min-w-0 flex-1 flex-col gap-px">
+                  <span className="truncate font-semibold">{agent.id}</span>
+                  <span className="truncate text-xs text-[var(--mfg)]">
+                    {agent.model} · {workflow.name}
                   </span>
-                </button>
-              )
-            })}
-          </>
-        )}
-        {!shared.length && !local.length && agents.data && <p className="px-2 text-[13px] text-[var(--mfg)]">No agent type yet: create one with New.</p>}
-      </section>
+                </span>
+              </button>
+            )
+          })}
+        </>
+      )}
+      {!shared.length && !local.length && agents.data && <p className="px-2 text-[13px] text-[var(--mfg)]">No agent type yet: create one with New.</p>}
+    </section>
+  )
 
-      {isOpen && (
-        <section aria-label="Agent type" className="enter flex min-w-0 flex-1 gap-4 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-[22px]">
+  if (!isOpen) return <div className="flex h-full min-h-0">{list}</div>
+  return (
+    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+      <ResizablePanel id="agents-list" defaultSize="24%" minSize="16%" maxSize="45%">
+        {list}
+      </ResizablePanel>
+      <PanelGap />
+      <ResizablePanel id="agents-detail" defaultSize="76%" minSize="45%">
+        <section aria-label="Agent type" className="enter flex h-full min-w-0 gap-4 overflow-y-auto rounded-[22px] bg-[var(--panel)] p-[22px]">
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             {current && proposal && <ProposalCard key={proposal.id} proposal={proposal} onOpenRun={openRun} />}
             {current && (
               // Mounted again when the file changes under it (a proposal applied), so it shows what was saved
               <AgentEditor
                 key={`${current.id}
-${current.description ?? ''}
-${current.instructions ?? ''}`}
+    ${current.description ?? ''}
+    ${current.instructions ?? ''}`}
                 agent={current}
                 mcpServers={mcpServers}
                 usedBy={usedIn.map((w) => w.name)}
@@ -306,8 +314,8 @@ ${current.instructions ?? ''}`}
             )}
           </aside>
         </section>
-      )}
-    </div>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }
 

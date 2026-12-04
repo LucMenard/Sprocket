@@ -1,5 +1,7 @@
 import { ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { PanelGap } from '@/components/PanelGap'
+import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { designSub, workflowFlow, type FlowNode } from '@/lib/flow'
 import { type AppError, type Run } from '@/lib/api'
 import { when, workLabel } from '@/lib/format'
@@ -188,37 +190,44 @@ export function RunsView() {
   }
   const side = starting || run
 
-  return (
-    <div className="flex h-full min-h-0 gap-3.5">
-      <section
-        aria-label="Runs"
-        className={cn('flex min-h-0 flex-col gap-3.5 rounded-[22px] bg-[var(--panel)] p-[18px]', side ? 'w-[min(360px,32%)] flex-none' : 'min-w-0 flex-1')}
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="text-lg font-semibold">Runs</h1>
-            <span className="truncate text-xs text-[var(--mfg)]">
-              {count('running')} running · {count('needs')} need{count('needs') === 1 ? 's' : ''} you · latest {runs.length}
-            </span>
-          </div>
-          <button type="button" className="ct-btn ct-btn-approve h-9 px-3" aria-label="Start a run" title="Start a run" onClick={() => start()}>
-            <Plus className="size-4" />
-            {!side && 'Start a run'}
+  const list = (
+    <section
+      aria-label="Runs"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3.5 rounded-[22px] bg-[var(--panel)] p-[18px]"
+    >
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h1 className="text-lg font-semibold">Runs</h1>
+          <span className="truncate text-xs text-[var(--mfg)]">
+            {count('running')} running · {count('needs')} need{count('needs') === 1 ? 's' : ''} you · latest {runs.length}
+          </span>
+        </div>
+        <button type="button" className="ct-btn ct-btn-approve h-9 px-3" aria-label="Start a run" title="Start a run" onClick={() => start()}>
+          <Plus className="size-4" />
+          {!side && 'Start a run'}
+        </button>
+      </div>
+      <div role="group" aria-label="Filter runs" className="flex flex-wrap gap-1.5">
+        {chips.map(([id, label, n]) => (
+          <button key={id} type="button" className="ct-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+            {label} <span className="opacity-70">{n}</span>
           </button>
-        </div>
-        <div role="group" aria-label="Filter runs" className="flex flex-wrap gap-1.5">
-          {chips.map(([id, label, n]) => (
-            <button key={id} type="button" className="ct-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>
-              {label} <span className="opacity-70">{n}</span>
-            </button>
-          ))}
-        </div>
-        {error && <p className="text-[13px] text-[var(--t-f)]">{(error as unknown as AppError).message}</p>}
-        {side ? <RunList runs={shown} selected={starting ? undefined : run?.id} onPick={pick} /> : <RunBoard runs={shown} filter={filter} onPick={pick} />}
-      </section>
+        ))}
+      </div>
+      {error && <p className="text-[13px] text-[var(--t-f)]">{(error as unknown as AppError).message}</p>}
+      {side ? <RunList runs={shown} selected={starting ? undefined : run?.id} onPick={pick} /> : <RunBoard runs={shown} filter={filter} onPick={pick} />}
+    </section>
+  )
 
-      {side && (
-        <section aria-label={starting ? 'Start a run' : 'Run details'} className="enter min-w-0 flex-1 overflow-y-auto rounded-[22px] bg-[var(--panel)]">
+  if (!side) return <div className="flex h-full min-h-0">{list}</div>
+  return (
+    <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+      <ResizablePanel id="runs-list" defaultSize="28%" minSize="18%" maxSize="55%">
+        {list}
+      </ResizablePanel>
+      <PanelGap />
+      <ResizablePanel id="runs-details" defaultSize="72%" minSize="40%">
+        <section aria-label={starting ? 'Start a run' : 'Run details'} className="enter h-full min-w-0 overflow-y-auto rounded-[22px] bg-[var(--panel)]">
           {starting || !run ? (
             <div className="max-w-xl p-[22px]">
               <StartRunForm
@@ -243,7 +252,7 @@ export function RunsView() {
             />
           )}
         </section>
-      )}
-    </div>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }
