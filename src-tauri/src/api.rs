@@ -53,8 +53,13 @@ async fn require_token(State(ctx): State<Arc<Ctx>>, request: Request, next: Next
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
     let (method, path) = (request.method().to_string(), request.uri().path().to_string());
+    let user_agent = request.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
     let response = match given {
-        Some(given) if token::matches(&ctx.token, given) => next.run(request).await,
+        Some(given) if token::matches(&ctx.token, given) => match crate::settings::refused(&ctx.settings.get(), &user_agent) {
+            // Settings › Local API: that app is turned off. It hides its Sprocket features, as when Sprocket isn't running
+            Some(app) => error(StatusCode::FORBIDDEN, &format!("Sprocket is set to refuse {app}: turn it on again in Sprocket's Settings › Local API")),
+            None => next.run(request).await,
+        },
         _ => error(StatusCode::UNAUTHORIZED, "Missing or wrong token"),
     };
     let at = std::time::SystemTime::now()

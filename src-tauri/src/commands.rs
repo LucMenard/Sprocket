@@ -291,3 +291,35 @@ pub fn stop_agents_for_update(ctx: State<'_, Arc<Ctx>>) {
     log::info!("Stopping the agents to install an update");
     ctx.host.shutdown();
 }
+
+/// The settings the core acts on (Settings › General, Notifications, Agents, Local API)
+#[tauri::command]
+pub fn get_settings(ctx: State<'_, Arc<Ctx>>) -> crate::settings::Settings {
+    ctx.settings.get()
+}
+
+#[tauri::command]
+pub fn set_settings(ctx: State<'_, Arc<Ctx>>, settings: crate::settings::Settings) -> Result<crate::settings::Settings> {
+    let saved = ctx.settings.set(settings)?;
+    ctx.engine.set_run_budget(saved.run_budget_usd);
+    Ok(saved)
+}
+
+/// Whether Windows starts Sprocket when you sign in
+#[tauri::command]
+pub fn get_autostart(app: tauri::AppHandle) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| AppError::new("internal", e.to_string()))
+}
+
+#[tauri::command]
+pub fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    // A development build would have Windows start the build in target/, not the installed Sprocket
+    if on && cfg!(debug_assertions) {
+        return Err(AppError::new("conflict", "Only the installed Sprocket can start with Windows"));
+    }
+    let launch = app.autolaunch();
+    if on { launch.enable() } else { launch.disable() }.map_err(|e| AppError::new("internal", e.to_string()))?;
+    launch.is_enabled().map_err(|e| AppError::new("internal", e.to_string()))
+}

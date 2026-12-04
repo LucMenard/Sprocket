@@ -82,6 +82,8 @@ pub struct Engine {
     db: Db,
     sink: Box<dyn Sink>,
     workflows_dir: PathBuf,
+    /// The most one run may spend (Settings › Agents)
+    run_budget: std::sync::Mutex<Option<f64>>,
 }
 
 /// `ABC-123`, the same rule as Tracket's.
@@ -106,7 +108,20 @@ fn valid_issue_key(key: &str) -> bool {
 
 impl Engine {
     pub fn new(db: Db, sink: Box<dyn Sink>, workflows_dir: PathBuf) -> Self {
-        Self { db, sink, workflows_dir }
+        Self { db, sink, workflows_dir, run_budget: std::sync::Mutex::new(None) }
+    }
+
+    /// The most one run may spend from now on; none: no such limit. Jobs already working keep theirs.
+    pub fn set_run_budget(&self, budget: Option<f64>) {
+        *self.run_budget.lock().unwrap_or_else(|e| e.into_inner()) = budget;
+    }
+
+    /// Every recent run's state, newest first, with its workflow's name and its number: what notifications watch.
+    pub fn run_states(&self) -> Result<Vec<(String, String, String, i64)>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut statement = conn.prepare("SELECT id, state, workflow_name, number FROM runs ORDER BY started_at DESC LIMIT 200")?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Runs one change in a transaction, then sends what it queued for the host and tells the UI.
@@ -123,7 +138,13 @@ impl Engine {
     /// The change itself: the transaction, then the host's messages and the UI.
     fn apply<T>(&self, notify: bool, f: impl FnOnce(&Connection, &mut Out) -> Result<T>) -> Result<(T, Vec<steps::Prepare>)> {
         let mut out =
-            Out { ready: self.sink.host_ready(), messages: Vec::new(), workflows_dir: self.workflows_dir.clone(), prepare: Vec::new() };
+            Out {
+                ready: self.sink.host_ready(),
+                messages: Vec::new(),
+                workflows_dir: self.workflows_dir.clone(),
+                prepare: Vec::new(),
+                run_budget: *self.run_budget.lock().unwrap_or_else(|e| e.into_inner()),
+            };
         let value = {
             let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
             let tx = conn.unchecked_transaction()?;

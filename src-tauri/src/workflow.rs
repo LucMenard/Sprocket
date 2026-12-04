@@ -30,6 +30,9 @@ const MORE_EXAMPLES: [(&str, &str); 5] = [
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileWorkflow {
     pub name: String,
+    /// How many times it was saved in Sprocket, from 1; left out until it is saved again
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub version: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     #[serde(default)]
@@ -255,6 +258,10 @@ fn yes() -> bool {
 
 fn is_yes(b: &bool) -> bool {
     *b
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 fn is_no(b: &bool) -> bool {
@@ -596,6 +603,9 @@ pub struct Workflow {
     /// The file name without `.yaml`
     pub id: String,
     pub name: String,
+    /// How many times it was saved in Sprocket, from 1 (older runs' snapshots: 1)
+    #[serde(default = "one")]
+    pub version: u32,
     pub description: String,
     pub offer_in_tracket: bool,
     /// Offered in LeafDiff, on a pull request
@@ -1124,6 +1134,7 @@ pub fn resolve(id: &str, file: &str, w: FileWorkflow, shared: &BTreeMap<String, 
     Ok(Workflow {
         id: id.to_string(),
         name: w.name,
+        version: w.version.max(1),
         description: w.description,
         offer_in_tracket: w.offer_in_tracket,
         offer_for_pull_requests: w.offer_for_pull_requests,
@@ -1308,6 +1319,7 @@ steps:
         // Writing it back gives the same workflow
         let file = FileWorkflow {
             name: w.name.clone(),
+            version: 1,
             description: String::new(),
             offer_in_tracket: false,
             offer_for_pull_requests: false,
@@ -1496,6 +1508,7 @@ board: false").contains("board"));
         // Written back as read
         let file = FileWorkflow {
             name: w.name.clone(),
+            version: 1,
             description: String::new(),
             offer_in_tracket: false,
             offer_for_pull_requests: false,

@@ -206,9 +206,24 @@ export interface TriggerStatus {
   error: string | null
 }
 
+/** The settings the core acts on; Start with Windows is Windows' own (getAutostart) */
+export interface CoreSettings {
+  /** Closing the window hides it, and runs go on; off: closing it quits */
+  keepRunning: boolean
+  notifyWaiting: boolean
+  notifyFailed: boolean
+  notifyPassed: boolean
+  /** The most one run may spend; none: no such limit */
+  runBudgetUsd?: number | null
+  allowTracket: boolean
+  allowLeafDiff: boolean
+}
+
 export interface Workflow {
   id: string
   name: string
+  /** How many times it was saved in Sprocket, from 1 */
+  version: number
   description: string
   offerInTracket: boolean
   offerForPullRequests: boolean
@@ -550,6 +565,11 @@ export const api = {
   retryJob: (id: string) => call<void>('retry_job', { id }),
   /** Stops one agent while it works: its job is interrupted, and Retry resumes it */
   stopJob: (id: string) => call<void>('stop_job', { id }),
+  settings: () => call<CoreSettings>('get_settings'),
+  setSettings: (settings: CoreSettings) => call<CoreSettings>('set_settings', { settings }),
+  /** Whether Windows starts Sprocket when you sign in */
+  autostart: () => call<boolean>('get_autostart'),
+  setAutostart: (on: boolean) => call<boolean>('set_autostart', { on }),
   /** Turns one of a workflow's triggers (its place in `triggers`) on or off */
   setTriggerOn: (workflow: string, index: number, on: boolean) => call<Workflow>('set_trigger_on', { workflow, index, on }),
   /** To a step's agent: read at its next turn while it works, or a chat on its session once it's over */

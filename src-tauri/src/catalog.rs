@@ -128,7 +128,7 @@ fn colleagues_file(c: Option<workflow::Colleagues>, used: &[String]) -> Option<w
     (file != workflow::FileColleagues::default()).then_some(file)
 }
 
-fn to_file(draft: WorkflowDraft, agents: std::collections::BTreeMap<String, FileAgent>) -> FileWorkflow {
+fn to_file(draft: WorkflowDraft, version: u32, agents: std::collections::BTreeMap<String, FileAgent>) -> FileWorkflow {
     fn agents_of(steps: &[Step], out: &mut Vec<String>) {
         for s in steps {
             out.extend(s.agent.clone());
@@ -143,6 +143,7 @@ fn to_file(draft: WorkflowDraft, agents: std::collections::BTreeMap<String, File
     let steps = draft.steps.iter().map(Step::to_file).collect();
     FileWorkflow {
         name: draft.name.trim().to_string(),
+        version,
         description: draft.description.trim().to_string(),
         offer_in_tracket: draft.offer_in_tracket,
         offer_for_pull_requests: draft.offer_for_pull_requests,
@@ -179,9 +180,10 @@ pub fn set_trigger_on(dirs: &Dirs, id: &str, index: usize, on: bool) -> Result<W
     put_workflow(dirs, id, file)
 }
 
+/// Writes the editor's draft as the workflow's next version: the file's, plus one.
 pub fn save_workflow(dirs: &Dirs, id: &str, draft: WorkflowDraft) -> Result<Workflow> {
     let current = read_workflow_file(&workflow_path(dirs, id)?)?;
-    put_workflow(dirs, id, to_file(draft, current.agents))
+    put_workflow(dirs, id, to_file(draft, current.version.max(1) + 1, current.agents))
 }
 
 /// A new workflow with one step: the first shared agent type's, or an approval when there is none.
@@ -194,6 +196,7 @@ pub fn create_workflow(dirs: &Dirs, name: &str) -> Result<Workflow> {
     };
     let file = FileWorkflow {
         name: name.trim().to_string(),
+        version: 1,
         description: String::new(),
         offer_in_tracket: false,
         offer_for_pull_requests: false,
@@ -369,10 +372,21 @@ mod tests {
                 step("review", StepKind::Approval, None, Some("steps.plan.output"), Some("plan")),
             ],
         };
+        // The example, as copied: version 1, with no `version` line in its file
+        let path = dirs.workflows.join("fix-a-bug.yaml");
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("version:"));
+        assert_eq!(workflow::load_all(&dirs.workflows).unwrap().workflows.iter().find(|w| w.id == "fix-a-bug").unwrap().version, 1);
         let saved = save_workflow(&dirs, "fix-a-bug", draft).unwrap();
         assert_eq!((saved.steps.len(), saved.max_parallel_runs, saved.offer_in_tracket), (2, 3, false));
         // Blank instructions are left out of the file
         assert!(saved.steps[0].instructions.is_none());
+        // Each save is the next version; turning a trigger on or off isn't a save
+        assert_eq!(saved.version, 2);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("version: 2"));
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str("triggers:\n- webhook: true\n  folder: C:\\repo\n");
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(set_trigger_on(&dirs, "fix-a-bug", 0, false).unwrap().version, 2);
 
         let broken = WorkflowDraft {
             name: "Fix a bug".into(),
