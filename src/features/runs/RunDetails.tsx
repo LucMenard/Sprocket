@@ -3,6 +3,8 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FlowGraph } from '@/components/FlowGraph'
+import { PanelGap } from '@/components/PanelGap'
+import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { ApprovalCard } from '@/features/approvals/ApprovalCard'
 import { describe } from '@/lib/activity'
 import { api, prHostName, type AppError, type Job, type Run } from '@/lib/api'
@@ -10,7 +12,7 @@ import { duration, startedFrom, when, workLabel } from '@/lib/format'
 import { agentOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 import { Board } from './Board'
-import { JobPanel, RunEndsPanel, Talk } from './JobPanel'
+import { Chats, JobPanel, RunEndsPanel, Talk } from './JobPanel'
 import { Bead, Pill, StageTrack, runTitle } from './look'
 import { RunFacts } from './RunHeader'
 import { Transcript } from './Transcript'
@@ -182,7 +184,7 @@ function Session({ run, jobId, onPick, onGraph }: { run: Run; jobId: string | nu
           ))}
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] bg-[var(--raise)]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] bg-[var(--panel)] shadow-[inset_0_0_0_1px_var(--line)]">
         <div className="flex items-center gap-3 border-b border-[var(--line)] px-4 py-3">
           <Initials name={agent} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -196,8 +198,11 @@ function Session({ run, jobId, onPick, onGraph }: { run: Run; jobId: string | nu
             Show in graph
           </button>
         </div>
+        <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+          <ResizablePanel id="session-messages" defaultSize="72%" minSize="25%" className="flex min-h-0 flex-col">
         <Follow key={job.id}>
           <Transcript jobId={job.id} live={live(job)} />
+          <Chats run={run} job={job} />
           {live(job) && job.state === 'running' && (
             <div className="flex items-center gap-2 text-[13px] text-[var(--mfg)]">
               <span className="typing" aria-hidden>
@@ -209,11 +214,16 @@ function Session({ run, jobId, onPick, onGraph }: { run: Run; jobId: string | nu
             </div>
           )}
         </Follow>
-        {(job.kind === 'agent' || job.kind === 'action') && (
-          <div className="border-t border-[var(--line)] p-3">
-            <Talk run={run} job={job} />
-          </div>
-        )}
+          </ResizablePanel>
+          {(job.kind === 'agent' || job.kind === 'action') && (
+            <>
+              <PanelGap vertical />
+              <ResizablePanel id="session-talk" defaultSize="28%" minSize="132px" maxSize="65%" className="flex min-h-0 flex-col overflow-y-auto border-t border-[var(--line)] p-3">
+                <Talk run={run} job={job} bare />
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
       </div>
     </div>
   )
@@ -250,20 +260,35 @@ function Follow({ children }: { children: React.ReactNode }) {
 }
 
 /** The run's workflow as a graph, each block in its state; a click shows the block's step beside it */
-function Graph({ run, flow, node, onNode }: { run: Run; flow: Parameters<typeof FlowGraph>[0]['flow']; node: string; onNode: (id: string) => void }) {
+function Graph({
+  run,
+  flow,
+  node,
+  onNode,
+  onOpenSession,
+}: {
+  run: Run
+  flow: Parameters<typeof FlowGraph>[0]['flow']
+  node: string
+  onNode: (id: string) => void
+  onOpenSession: (jobId: string) => void
+}) {
   return (
-    <div className="enter flex min-h-[420px] flex-1 gap-3.5">
-      <div className="ct-canvas min-w-0 flex-1 overflow-hidden rounded-[16px]">
+    <ResizablePanelGroup orientation="horizontal" className="enter min-h-[420px] flex-1">
+      <ResizablePanel id="graph-canvas" defaultSize="62%" minSize="30%" className="ct-canvas min-w-0 overflow-hidden rounded-[16px]">
         <FlowGraph key={run.id} mode="run" flow={flow} selected={node} onSelect={onNode} />
-      </div>
-      <aside aria-label="Step details" className="w-[min(380px,45%)] flex-none overflow-y-auto rounded-[16px] bg-[var(--raise)] p-4">
+      </ResizablePanel>
+      <PanelGap />
+      <ResizablePanel id="graph-step" defaultSize="38%" minSize="22%" maxSize="65%" className="flex min-w-0">
+      <aside aria-label="Step details" className="min-w-0 flex-1 overflow-y-auto rounded-[16px] bg-[var(--raise)] p-4">
         {node === '$trigger' || node === '$end' ? (
           <RunEndsPanel run={run} which={node === '$trigger' ? 'trigger' : 'end'} />
         ) : (
-          <JobPanel key={`${run.id}-${node}`} run={run} stepId={node} />
+          <JobPanel key={`${run.id}-${node}`} run={run} stepId={node} onOpenSession={onOpenSession} />
         )}
       </aside>
-    </div>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }
 
@@ -347,7 +372,18 @@ export function RunDetails({
           }}
         />
       )}
-      {tab === 'graph' && <Graph run={run} flow={flow} node={node} onNode={onNode} />}
+      {tab === 'graph' && (
+        <Graph
+          run={run}
+          flow={flow}
+          node={node}
+          onNode={onNode}
+          onOpenSession={(jobId) => {
+            setSessionJob(jobId)
+            onTab('session')
+          }}
+        />
+      )}
       {tab === 'session' && (
         <Session
           run={run}

@@ -1,4 +1,5 @@
 import { AppHeader } from '@/components/AppHeader'
+import { Loading } from '@/components/Logo'
 import { AgentsView } from '@/features/agents/AgentsView'
 import { IntegrationsView } from '@/features/integrations/IntegrationsView'
 import { OverviewView } from '@/features/overview/OverviewView'
@@ -28,7 +29,8 @@ export default function App() {
   const View = VIEWS[view]
   // What waits on a person: gates and tool asks in runs, and proposals for agent types
   const proposals = (useProposals().data ?? []).filter((p) => p.state === 'pending').length
-  const runs = useRuns().data ?? []
+  const runsQuery = useRuns()
+  const runs = runsQuery.data ?? []
   const waiting = runs.reduce((n, r) => n + r.approvals.length, 0) + proposals
   const busy = runs.some((r) => r.state === 'running')
 
@@ -39,7 +41,8 @@ export default function App() {
       <UpdateNotice />
       {/* Each screen lays its own panels on the ground */}
       <main key={view} className="enter flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-        <View />
+        {/* Until the engine has answered once, the mark loading instead of empty screens */}
+        {runsQuery.isPending ? <Loading /> : <View />}
       </main>
       {settings && <SettingsDialog initial={settings} onClose={closeSettings} />}
       {palette && <CommandPalette />}
