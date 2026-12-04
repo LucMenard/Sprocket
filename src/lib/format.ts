@@ -25,8 +25,8 @@ export function startedFrom(run: { startedBy: string; parentRun: string | null }
   if (by === 'Webhook') return 'Started by its webhook'
   if (by.startsWith('After ')) return `Started after ${by.slice(6)}`
   if (by === 'You, in Sprocket' || by === 'Sprocket') return 'Started in Sprocket'
-  // Runs from before Difflet was renamed say "PR Reviewer"
-  if (by.startsWith('Difflet') || by.startsWith('PR Reviewer')) return 'Started from Difflet'
+  // LeafDiff was called PR Reviewer, then Difflet: its older runs, and a LeafDiff not yet updated, still say so
+  if (by.startsWith('LeafDiff') || by.startsWith('Difflet') || by.startsWith('PR Reviewer')) return 'Started from LeafDiff'
   return 'Started from Tracket'
 }
 

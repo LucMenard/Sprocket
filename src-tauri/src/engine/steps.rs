@@ -36,7 +36,7 @@ pub struct RunRow {
     pub ticket_key: String,
     pub ticket_title: String,
     pub ticket_url: String,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<super::PullRequestRef>,
     /// Set on a run on a pull request, even when its stored JSON can't be read any more: agents then still work as
     /// on someone else's code
@@ -793,7 +793,7 @@ pub struct NewRun<'a> {
     pub ticket_key: &'a str,
     pub ticket_title: &'a str,
     pub ticket_url: &'a str,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<&'a super::PullRequestRef>,
     /// Already resolved (see `worktree_folder`)
     pub folder: &'a str,

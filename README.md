@@ -114,7 +114,7 @@ Windows only for now.
   | --- | --- |
   | `GET /v1/health` | Version and the agent host's state |
   | `GET /v1/workflows?offered=true` | Workflows offered in Tracket (and those that run requests), with `forRequests` |
-  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (Difflet) |
+  | `GET /v1/workflows?for=pr` | Workflows offered on pull requests (LeafDiff) |
   | `GET /v1/tickets` | Each ticket's latest run in a few words: state, the oldest pending approval (id, kind, summary), the failed step, how many jobs work |
   | `GET /v1/runs?ticket=SIS-244` | Runs (of a ticket), newest first, with jobs, pending approvals and the board's notes |
   | `GET /v1/runs?pr=owner%2Fname%23412` | A pull request's runs, newest first, the same way |
@@ -132,7 +132,7 @@ Windows only for now.
 
 - **Pull requests.** A workflow with `offerForPullRequests: true` (Offer it on pull requests, on its Start node) can
   run on a pull request instead of a ticket, on github.com, a GitHub Enterprise host or a GitLab (a merge request
-  there): Difflet starts it on a checkout of the pull request's head,
+  there): LeafDiff starts it on a checkout of the pull request's head,
   with the base branch fetched as `origin/<baseRef>`. Its steps read `{{ pr.repo }}`, `{{ pr.number }}`,
   `{{ pr.title }}`, `{{ pr.url }}`, `{{ pr.headSha }}` and `{{ pr.baseRef }}`. That checkout is someone else's code,
   so its agents load only your user settings: its `.claude/` settings, hooks and `CLAUDE.md` don't load. Your own
@@ -152,12 +152,12 @@ Windows only for now.
   pull request, then a small `summarizer` sums the review up; copy it and `agents/summarizer.yaml` into an existing
   folder to get them.
 - **Fixing on a pull request.** A workflow that is both offered on pull requests and runs what you ask is what
-  Difflet's *Fix* starts, with a review finding or a reviewer's comment as the request. The
+  LeafDiff's *Fix* starts, with a review finding or a reviewer's comment as the request. The
   [*Fix on a pull request*](workflows/fix-a-pull-request.yaml) example has its own `pr-fixer` change the checkout's files and
-  nothing else (it reads with git unasked, and is told not to commit, push or run the code): Difflet shows the change and pushes it when its user says so. On a pull request every change and
+  nothing else (it reads with git unasked, and is told not to commit, push or run the code): LeafDiff shows the change and pushes it when its user says so. On a pull request every change and
   every command waits for your approval in Sprocket, as its code is someone else's. Tracket doesn't list such a
   workflow. Copy the file into an existing folder to get it.
-- **Questions.** A quick question to an agent type about some code, outside any run (Difflet's Explain): one
+- **Questions.** A quick question to an agent type about some code, outside any run (LeafDiff's Explain): one
   session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
   board, and only your user settings (never the folder's settings, hooks or `CLAUDE.md`). Each turn stops at 30 agent
   turns, $2 or 10 minutes; four questions are answered at once. Follow-ups continue the same session. A question about
@@ -202,7 +202,7 @@ npx tauri build --debug --no-bundle   # src-tauri/target/debug/sprocket.exe
 Checks:
 
 ```bash
-npx tsc -b && npm run lint
+npx tsc -b && npm run lint && npm test
 npm run typecheck --prefix agent-host
 cargo test --manifest-path src-tauri/Cargo.toml
 ```

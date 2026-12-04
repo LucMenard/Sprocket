@@ -60,7 +60,7 @@ function triggersOf(workflows: Workflow[]) {
   return workflows.flatMap((w) => [
     ...(w.offerInTracket ? [{ index: null, off: false, when: 'Started on a ticket from Tracket', src: 'Tracket', w }] : []),
     ...(w.forRequests ? [{ index: null, off: false, when: 'Asked for in a request', src: 'Tracket', w }] : []),
-    ...(w.offerForPullRequests ? [{ index: null, off: false, when: 'A review or a fix is asked on a pull request', src: 'Difflet', w }] : []),
+    ...(w.offerForPullRequests ? [{ index: null, off: false, when: 'A review or a fix is asked on a pull request', src: 'LeafDiff', w }] : []),
     // Sprocket's own: each can be turned off, by its place in the workflow's triggers
     ...w.triggers.map((t, index) => ({
       index,
@@ -76,7 +76,7 @@ function triggersOf(workflows: Workflow[]) {
 
 /**
  * The V3 canvas's Connect: the apps that send work to Sprocket and the MCP servers its agents may use, beside what
- * starts each workflow and the local API that Tracket and Difflet call.
+ * starts each workflow and the local API that Tracket and LeafDiff call.
  */
 export function IntegrationsView() {
   const status = useStatus().data
@@ -103,7 +103,7 @@ export function IntegrationsView() {
           <AppCard
             name="Tracket"
             state={<Pill state={connected ? 'passed' : 'pending'} label={connected ? 'Connected' : 'No call yet'} />}
-            what="Starts runs from tickets and approves steps. Difflet asks for reviews and fixes the same way."
+            what="Starts runs from tickets and approves steps. LeafDiff asks for reviews and fixes the same way."
             detail={lastOk ? `last call ${when(new Date(lastOk.at).toISOString())}` : 'enter the address and token in its settings'}
             action={status?.apiAddress ? <CopyToken /> : undefined}
           />
@@ -153,7 +153,7 @@ export function IntegrationsView() {
                   {t.off ? 'off · ' : ''}start {t.w.name} · from {t.src}
                 </span>
               </button>
-              {/* Tracket's and Difflet's ways in are the workflow's own settings: changed in its editor */}
+              {/* Tracket's and LeafDiff's ways in are the workflow's own settings: changed in its editor */}
               {t.index !== null && (
                 <Switch
                   label={`${t.when}, start ${t.w.name}`}
@@ -175,7 +175,7 @@ export function IntegrationsView() {
             <span className="text-[var(--mfg)]">{status?.apiAddress ? 'listening' : 'stopped'}</span>
           </div>
           <p className="text-[13px] leading-normal text-[var(--mfg)]">
-            Tracket and Difflet look for Sprocket here, with the token. Only this computer can reach it, and the token is kept in Windows Credential
+            Tracket and LeafDiff look for Sprocket here, with the token. Only this computer can reach it, and the token is kept in Windows Credential
             Manager on both sides.
           </p>
           <span className="text-xs font-semibold text-[var(--mfg)]">Recent calls</span>

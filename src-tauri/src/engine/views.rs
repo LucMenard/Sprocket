@@ -103,7 +103,7 @@ pub struct RunView {
     pub number: i64,
     /// None: a run on a pull request, or on a folder alone
     pub ticket: Option<TicketRef>,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<super::PullRequestRef>,
     pub folder: String,
     pub started_by: String,

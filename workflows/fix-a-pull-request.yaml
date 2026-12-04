@@ -1,5 +1,5 @@
 name: Fix on a pull request
-description: Fixes what you ask on a pull request (a review finding, a reviewer's comment) in its checkout. It changes files and nothing else. Difflet shows you the change and pushes it when you say so.
+description: Fixes what you ask on a pull request (a review finding, a reviewer's comment) in its checkout. It changes files and nothing else. LeafDiff shows you the change and pushes it when you say so.
 offerForPullRequests: true
 forRequests: true
 maxParallelRuns: 3

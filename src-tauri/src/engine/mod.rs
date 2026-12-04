@@ -66,10 +66,10 @@ pub struct StartRun {
     /// None: a run on the folder, with no Jira ticket
     #[serde(default)]
     pub ticket: Option<TicketRef>,
-    /// A GitHub pull request instead of a ticket (Difflet); never both
+    /// A GitHub pull request instead of a ticket (LeafDiff); never both
     #[serde(default)]
     pub pull_request: Option<PullRequestRef>,
-    /// The ticket's worktree, made by Tracket; the pull request's checkout, made by Difflet; the repository, for
+    /// The ticket's worktree, made by Tracket; the pull request's checkout, made by LeafDiff; the repository, for
     /// a run with neither
     pub folder: String,
     pub started_by: String,
