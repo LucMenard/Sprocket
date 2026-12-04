@@ -19,6 +19,7 @@ mod steps;
 mod talk;
 pub mod triggers;
 mod views;
+pub use views::RUNS_SHOWN;
 #[cfg(test)]
 mod tests;
 
@@ -182,6 +183,9 @@ impl Engine {
             .iter()
             .find(|t| t.webhook)
             .ok_or_else(|| AppError::new("notFound", format!("{} has no webhook trigger", wf.name)))?;
+        if trigger.off {
+            return Err(AppError::new("conflict", format!("The webhook of {} is turned off", wf.name)));
+        }
         if request.is_some_and(|r| r.chars().count() > MAX_HOOK_REQUEST) {
             return Err(AppError::new("invalid", format!("The request is longer than {MAX_HOOK_REQUEST} characters")));
         }
@@ -193,7 +197,8 @@ impl Engine {
     /// Starts each schedule whose time has come: called every few seconds, with the time now.
     pub fn tick_schedules(&self, now: chrono::DateTime<chrono::Local>) -> Result<()> {
         for wf in workflow::load_all(&self.workflows_dir)?.workflows {
-            for t in wf.triggers.iter().filter(|t| t.schedule.is_some()) {
+            // A schedule turned off isn't looked at: turned on again, a time that went by long ago is skipped
+            for t in wf.triggers.iter().filter(|t| t.schedule.is_some() && !t.off) {
                 let Ok(cron) = workflow::cron(t.schedule.as_deref().unwrap_or_default()) else { continue };
                 let key = triggers::mark_key(t);
                 let last = {
@@ -353,6 +358,21 @@ impl Engine {
         })
     }
 
+    /// Stops one agent while it works (see `steps::stop_job`): an agent or action step, or a talk after one. A team
+    /// member is stopped with its team's step, by cancelling the run.
+    pub fn stop_job(&self, job_id: &str, by: &str) -> Result<()> {
+        self.change(|conn, out| {
+            let job = steps::job(conn, job_id)?.ok_or_else(|| AppError::new("notFound", "No such job"))?;
+            if !matches!(job.kind.as_str(), "agent" | "action" | "chat") {
+                return Err(AppError::new("conflict", "Only an agent's own session can be stopped; cancel the run to stop the rest"));
+            }
+            if !matches!(job.state.as_str(), "running" | "waiting") {
+                return Err(AppError::new("conflict", format!("The agent is not working: it is {}", job.state)));
+            }
+            steps::stop_job(conn, &job, by, out)
+        })
+    }
+
     /// Runs a failed or interrupted step again. An agent resumes its session when it has one.
     pub fn retry_job(&self, job_id: &str) -> Result<()> {
         self.change(|conn, out| {
@@ -433,6 +453,12 @@ impl Engine {
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         views::runs(&conn, views::RunsOf::from(ticket))
+    }
+
+    /// The latest `limit` runs (older ones on request), and every run still going.
+    pub fn runs_up_to(&self, ticket: Option<&str>, limit: u32) -> Result<Vec<RunView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        views::runs_up_to(&conn, views::RunsOf::from(ticket), limit)
     }
 
     /// A run's findings, the same reports merged (see `findings::list`).

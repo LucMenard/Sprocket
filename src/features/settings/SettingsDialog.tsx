@@ -1,6 +1,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Switch } from '@/components/Switch'
 import { canUpdate, useRunsGoing, useUpdates } from '@/features/update/updateStore'
 import { api } from '@/lib/api'
 import type { SettingsCategory } from '@/lib/dialogs'
@@ -32,21 +33,6 @@ function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; ch
 }
 
 /** An on/off switch, as on the canvas */
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cn('relative h-6 w-10 flex-none rounded-full transition-colors', checked ? 'bg-[var(--t-d)]' : 'bg-[var(--seg)]')}
-    >
-      <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-[left]', checked ? 'left-[18px]' : 'left-0.5')} />
-    </button>
-  )
-}
-
 /** One of a few choices, as a segmented control */
 function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (

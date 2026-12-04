@@ -1,7 +1,10 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
+import { Switch } from '@/components/Switch'
 import { Bead, Pill } from '@/features/runs/look'
 import { useWorkflows } from '@/features/workflows/useWorkflows'
-import { api, type Workflow } from '@/lib/api'
+import { api, type AppError, type Workflow } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { when } from '@/lib/format'
 import { useNav } from '@/lib/nav'
 import { useMcpServers, useStatus, useTracketConnection } from '@/lib/queries'
@@ -55,16 +58,19 @@ function triggersOf(workflows: Workflow[]) {
   const names = new Map(workflows.map((w) => [w.id, w.name]))
   const WHEN = { passed: 'passes', failed: 'fails', ended: 'passes or fails' } as const
   return workflows.flatMap((w) => [
-    ...(w.offerInTracket ? [{ when: 'Started on a ticket from Tracket', src: 'Tracket', w }] : []),
-    ...(w.forRequests ? [{ when: 'Asked for in a request', src: 'Tracket', w }] : []),
-    ...(w.offerForPullRequests ? [{ when: 'A review or a fix is asked on a pull request', src: 'Difflet', w }] : []),
-    ...w.triggers.map((t) =>
-      t.schedule != null
+    ...(w.offerInTracket ? [{ index: null, off: false, when: 'Started on a ticket from Tracket', src: 'Tracket', w }] : []),
+    ...(w.forRequests ? [{ index: null, off: false, when: 'Asked for in a request', src: 'Tracket', w }] : []),
+    ...(w.offerForPullRequests ? [{ index: null, off: false, when: 'A review or a fix is asked on a pull request', src: 'Difflet', w }] : []),
+    // Sprocket's own: each can be turned off, by its place in the workflow's triggers
+    ...w.triggers.map((t, index) => ({
+      index,
+      off: !!t.off,
+      ...(t.schedule != null
         ? { when: `On a schedule: ${t.schedule}`, src: 'Sprocket', w }
         : t.after != null
           ? { when: `After ${names.get(t.after) ?? t.after} ${WHEN[t.when ?? 'passed']}`, src: 'Sprocket', w }
-          : { when: 'A call to its webhook', src: 'the local API', w },
-    ),
+          : { when: 'A call to its webhook', src: 'the local API', w }),
+    })),
   ])
 }
 
@@ -79,6 +85,11 @@ export function IntegrationsView() {
   const { calls, lastOk, connected } = useTracketConnection()
   const go = useNav((s) => s.go)
   const triggers = triggersOf(workflows)
+  const queryClient = useQueryClient()
+  const flip = useMutation({
+    mutationFn: ({ workflow, index, on }: { workflow: string; index: number; on: boolean }) => api.setTriggerOn(workflow, index, on),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['workflows'] }),
+  })
   const usersOf = (name: string) => [...new Set(workflows.flatMap((w) => w.agents.filter((a) => a.mcp.includes(name)).map((a) => a.id)))]
 
   return (
@@ -135,15 +146,25 @@ export function IntegrationsView() {
           </div>
           {triggers.length === 0 && <p className="text-[13px] text-[var(--mfg)]">No workflow starts by itself: each starts by hand.</p>}
           {triggers.map((t, i) => (
-            <button key={i} type="button" className="flex items-center gap-3 rounded-xl bg-[var(--raise)] p-3 text-left hover:bg-[var(--hover)]" onClick={() => go('workflows')}>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div key={i} className="flex items-center gap-3 rounded-xl bg-[var(--raise)] p-3">
+              <button type="button" className={cn('flex min-w-0 flex-1 flex-col gap-0.5 text-left', t.off && 'opacity-60')} onClick={() => go('workflows')}>
                 <span className="text-[13px] font-semibold">{t.when}</span>
                 <span className="text-xs text-[var(--mfg)]">
-                  start {t.w.name} · from {t.src}
+                  {t.off ? 'off · ' : ''}start {t.w.name} · from {t.src}
                 </span>
-              </span>
-            </button>
+              </button>
+              {/* Tracket's and Difflet's ways in are the workflow's own settings: changed in its editor */}
+              {t.index !== null && (
+                <Switch
+                  label={`${t.when}, start ${t.w.name}`}
+                  checked={!t.off}
+                  disabled={flip.isPending}
+                  onChange={(on) => flip.mutate({ workflow: t.w.id, index: t.index!, on })}
+                />
+              )}
+            </div>
           ))}
+          {flip.error && <p className="text-xs text-[var(--t-f)]">{(flip.error as unknown as AppError).message}</p>}
         </section>
 
         <section aria-label="Local API" className="flex flex-col gap-3 rounded-[22px] bg-[var(--panel)] p-5">

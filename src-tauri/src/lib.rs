@@ -206,6 +206,8 @@ pub fn run() {
             commands::cancel_run,
             commands::post_note,
             commands::retry_job,
+            commands::stop_job,
+            commands::set_trigger_on,
             commands::say_to_job,
             commands::job_messages,
             commands::activity,

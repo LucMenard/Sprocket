@@ -63,6 +63,43 @@ pub struct FileAgent {
     /// joined to another, redirected or substituted never matches, and is asked about as usual
     #[serde(default, rename = "allowBash", skip_serializing_if = "Vec::is_empty")]
     pub allow_bash: Vec<String>,
+    /// When each of its sessions stops: after so many turns, so much spent, so many minutes of work. Claude Code's
+    /// own limits when left out
+    #[serde(default, skip_serializing_if = "AgentLimits::is_none")]
+    pub limits: AgentLimits,
+}
+
+/// An agent type's stop rules, each one optional.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentLimits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+    /// Minutes of work, waiting for a person aside
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+}
+
+impl AgentLimits {
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Each one, if set, is more than 0
+    pub fn check(&self) -> Result<(), String> {
+        if self.max_turns == Some(0) {
+            return Err("`limits.maxTurns` is 1 or more".into());
+        }
+        if self.budget_usd.is_some_and(|b| b.is_nan() || b <= 0.0) {
+            return Err("`limits.budgetUsd` is more than 0".into());
+        }
+        if self.minutes == Some(0) {
+            return Err("`limits.minutes` is 1 or more".into());
+        }
+        Ok(())
+    }
 }
 
 fn yes() -> bool {
@@ -98,6 +135,9 @@ pub struct AgentType {
     /// True for a shared agent type (agents/<id>.yaml), false for one defined in a workflow file
     #[serde(default)]
     pub shared: bool,
+    /// When its sessions stop; each left out: Claude Code's own
+    #[serde(default)]
+    pub limits: AgentLimits,
 }
 
 impl AgentType {
@@ -114,6 +154,7 @@ impl AgentType {
             colleagues: a.colleagues,
             allow_bash: a.allow_bash,
             shared,
+            limits: a.limits,
         }
     }
 
@@ -128,6 +169,7 @@ impl AgentType {
             board: self.board,
             colleagues: self.colleagues,
             allow_bash: self.allow_bash.clone(),
+            limits: self.limits,
         }
     }
 }
@@ -177,6 +219,7 @@ pub fn parse(id: &str, text: &str) -> Result<AgentType, String> {
     if a.model.trim().is_empty() {
         return Err("`model` is empty".into());
     }
+    a.limits.check()?;
     Ok(AgentType::from_file(id, a, true))
 }
 

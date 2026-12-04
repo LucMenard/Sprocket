@@ -20,7 +20,7 @@ import { SignalCount, SignalList } from './SignalList'
 import { useAgentSelection } from './useAgentSelection'
 import { useAgents } from './useAgents'
 
-const NEW_AGENT = { description: null, model: 'claude-sonnet-5-5', ask: 'before-writes' as const, tools: [], mcp: [], instructions: null, board: true, colleagues: true, allowBash: [] }
+const NEW_AGENT = { description: null, model: 'claude-sonnet-5-5', ask: 'before-writes' as const, tools: [], mcp: [], instructions: null, board: true, colleagues: true, allowBash: [], limits: {} }
 
 export function AgentsView() {
   const queryClient = useQueryClient()

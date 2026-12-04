@@ -601,6 +601,7 @@ fn draft(file: FileAgent) -> AgentDraft {
         board: file.board,
         colleagues: file.colleagues,
         allow_bash: file.allow_bash,
+        limits: file.limits,
     }
 }
 

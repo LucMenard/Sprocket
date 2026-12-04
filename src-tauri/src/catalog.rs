@@ -171,6 +171,14 @@ fn put_workflow(dirs: &Dirs, id: &str, file: FileWorkflow) -> Result<Workflow> {
     Ok(checked)
 }
 
+/// Turns one of a workflow's triggers (by its place in `triggers`) on or off, and nothing else in its file.
+pub fn set_trigger_on(dirs: &Dirs, id: &str, index: usize, on: bool) -> Result<Workflow> {
+    let mut file = read_workflow_file(&workflow_path(dirs, id)?)?;
+    let trigger = file.triggers.get_mut(index).ok_or_else(|| AppError::new("notFound", "No such trigger"))?;
+    trigger.off = !on;
+    put_workflow(dirs, id, file)
+}
+
 pub fn save_workflow(dirs: &Dirs, id: &str, draft: WorkflowDraft) -> Result<Workflow> {
     let current = read_workflow_file(&workflow_path(dirs, id)?)?;
     put_workflow(dirs, id, to_file(draft, current.agents))
@@ -225,6 +233,8 @@ pub struct AgentDraft {
     /// Kept as the file has it: the editor doesn't change it yet
     #[serde(default)]
     pub allow_bash: Vec<String>,
+    #[serde(default)]
+    pub limits: agent::AgentLimits,
 }
 
 fn yes() -> bool {
@@ -263,6 +273,7 @@ fn draft_file(draft: AgentDraft) -> FileAgent {
         board: draft.board,
         colleagues: draft.colleagues,
         allow_bash: clean(draft.allow_bash),
+        limits: draft.limits,
     }
 }
 
@@ -461,7 +472,7 @@ mod tests {
         let b = create_workflow(&dirs, "Review a PR").unwrap();
         assert_eq!((a.id.as_str(), b.id.as_str()), ("review-a-pr", "review-a-pr-2"));
 
-        let draft = || AgentDraft { description: None, model: "claude-haiku-5-5".into(), ask: AskPolicy::EveryAction, tools: vec!["Read".into()], mcp: vec![], instructions: None, board: true, colleagues: true, allow_bash: vec![] };
+        let draft = || AgentDraft { description: None, model: "claude-haiku-5-5".into(), ask: AskPolicy::EveryAction, tools: vec!["Read".into()], mcp: vec![], instructions: None, board: true, colleagues: true, allow_bash: vec![], limits: Default::default() };
         save_agent(&dirs, "reviewer", draft(), true).unwrap();
         assert_eq!(save_agent(&dirs, "reviewer", draft(), true).unwrap_err().kind, "conflict");
         assert_eq!(save_agent(&dirs, "Bad Name", draft(), true).unwrap_err().kind, "invalid");

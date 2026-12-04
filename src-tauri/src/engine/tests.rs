@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 
 use super::*;
-use crate::host::protocol::{AgentSpec, BoardAccess};
+use crate::host::protocol::{AgentSpec, BoardAccess, Limits};
 use crate::db::Db;
 
 #[derive(Default)]
@@ -290,6 +290,75 @@ fn cancelling_stops_the_agent_and_expires_approvals() {
     w.end(&job, "late");
     assert_eq!(w.run(&run.id).state, "cancelled");
     assert!(w.fake.changes.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn stopping_one_agent_interrupts_it_and_retry_resumes_it() {
+    let w = world();
+    let run = w.start();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "job.started", "jobId": job, "sdkSessionId": "sess-1"}));
+    w.engine.stop_job(&job, "you").unwrap();
+    assert!(w.fake.sent.lock().unwrap().iter().any(|m| matches!(m, CoreMessage::JobStop { job_id } if *job_id == job)));
+    let view = w.run(&run.id);
+    assert_eq!(view.state, "interrupted");
+    assert_eq!(view.jobs[0].state, "interrupted");
+    assert_eq!(view.jobs[0].error.as_deref(), Some("Stopped by you"));
+    // The host's own end of the stopped session changes nothing
+    w.host(json!({"type": "job.ended", "jobId": job, "result": "stopped", "output": null, "costUsd": 0.2}));
+    assert_eq!(w.run(&run.id).state, "interrupted");
+    // Not twice, and not a job that isn't working
+    assert_eq!(w.engine.stop_job(&job, "you").unwrap_err().kind, "conflict");
+
+    w.engine.retry_job(&job).unwrap();
+    assert!(w.fake.sent.lock().unwrap().iter().any(|m| matches!(m, CoreMessage::JobResume { sdk_session_id, .. } if sdk_session_id == "sess-1")));
+    assert_eq!(w.run(&run.id).state, "running");
+}
+
+#[test]
+fn an_agent_types_limits_stop_its_sessions() {
+    let w = world();
+    // None set: Claude Code's own
+    w.start();
+    let (job, _) = w.last_start();
+    assert_eq!(w.spec_of(&job).limits, None);
+    // Some set: only those
+    let file = std::path::Path::new(&w.folder).join("agents").join("planner.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}
+limits:
+  maxTurns: 25
+  minutes: 15
+")).unwrap();
+    w.start();
+    let (job, _) = w.last_start();
+    assert_eq!(w.spec_of(&job).limits, Some(Limits { max_turns: Some(25), budget_usd: None, minutes: Some(15) }));
+    // A limit of 0 is refused when the file is read
+    assert!(crate::agent::parse("planner", &format!("{text}
+limits:
+  maxTurns: 0
+")).is_err());
+}
+
+#[test]
+fn a_run_still_going_never_drops_off_the_list() {
+    let w = world();
+    // The oldest run still works; 100 newer ones have ended
+    let old = w.start();
+    for _ in 0..crate::engine::RUNS_SHOWN {
+        let run = w.start();
+        w.engine.cancel_run(&run.id, "you").unwrap();
+    }
+    let runs = w.engine.runs(None).unwrap();
+    assert_eq!(runs.len(), crate::engine::RUNS_SHOWN as usize + 1);
+    assert!(runs.iter().any(|r| r.id == old.id));
+    // Older finished runs come when asked for
+    let first = runs.iter().rev().find(|r| r.id != old.id).unwrap().id.clone();
+    w.engine.cancel_run(&old.id, "you").unwrap();
+    assert!(!w.engine.runs(None).unwrap().iter().any(|r| r.id == old.id));
+    let more = w.engine.runs_up_to(None, crate::engine::RUNS_SHOWN + 50).unwrap();
+    assert_eq!(more.len(), crate::engine::RUNS_SHOWN as usize + 1);
+    assert!(more.iter().any(|r| r.id == old.id) && more.iter().any(|r| r.id == first));
 }
 
 #[test]
@@ -845,7 +914,7 @@ fn a_team_starts_together_talks_and_the_lead_finishes() {
     let lead_spec = &m.iter().find(|x| x.0 == lead).unwrap().2;
     let builder_spec = &m.iter().find(|x| x.0 == builder).unwrap().2;
     assert!(lead_spec.read_only && !builder_spec.read_only, "only the writer changes files");
-    assert_eq!(lead_spec.limits.unwrap().max_turns, 10);
+    assert_eq!(lead_spec.limits.unwrap().max_turns, Some(10));
     assert!(lead_spec.colleagues.is_empty());
     assert!(m.iter().find(|x| x.0 == lead).unwrap().1.contains("You lead the team"));
 
@@ -1509,6 +1578,32 @@ fn a_webhook_starts_only_a_workflow_that_has_one_in_its_folder() {
     assert_eq!(e.kind, "notFound");
     let long = "x".repeat(20_001);
     assert_eq!(w.engine.start_from_webhook("follow", Some(&long), None).unwrap_err().kind, "invalid");
+}
+
+#[test]
+fn a_trigger_turned_off_starts_nothing() {
+    let w = world();
+    w.write("follow", &FOLLOW.replace("  when: ended
+", "  when: ended
+  off: true
+").replace("folder: FOLDER
+", "folder: FOLDER
+  off: true
+"));
+    w.write("nightly", &NIGHTLY.replace("folder:", "off: true
+  folder:"));
+    // After another workflow: Fix a bug ends, Follow doesn't start
+    let run = w.engine.run_now("fix-a-bug", &w.folder, None).unwrap();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "job.ended", "jobId": job, "result": "error", "output": null, "costUsd": 0.1, "error": "boom"}));
+    assert_eq!(w.run(&run.id).state, "failed");
+    assert!(w.runs_of("follow").is_empty());
+    // A webhook: refused
+    assert_eq!(w.engine.start_from_webhook("follow", None, None).unwrap_err().kind, "conflict");
+    // A schedule: not looked at
+    w.engine.tick_schedules(local(1, 59, 30)).unwrap();
+    w.engine.tick_schedules(local(2, 0, 5)).unwrap();
+    assert!(w.runs_of("nightly").is_empty());
 }
 
 #[test]

@@ -246,6 +246,12 @@ async fn cancel(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Q
     respond(ctx.engine.cancel_run(&id, &by).map(|()| json!({ "ok": true })))
 }
 
+/// Stops one agent of a run; who stopped it comes as `?by=`.
+async fn stop_job(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Query<By>) -> Response {
+    let by = q.by.unwrap_or_else(|| "Tracket".into());
+    respond(ctx.engine.stop_job(&id, &by).map(|()| json!({ "ok": true })))
+}
+
 async fn retry(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
     respond(ctx.engine.retry_job(&id).map(|()| json!({ "ok": true })))
 }
@@ -266,6 +272,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/runs/{id}/notes", post(post_note))
         .route("/v1/runs/{id}/findings", get(run_findings))
         .route("/v1/jobs/{id}/retry", post(retry))
+        .route("/v1/jobs/{id}/stop", post(stop_job))
         .route("/v1/approvals/{id}", post(decide))
         .layer(middleware::from_fn_with_state(ctx.clone(), require_token))
         .with_state(ctx)

@@ -147,6 +147,30 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
  * Talking with the step's agent. While it works, a message reaches it at its next turn (it shows in its session).
  * Once it's over, a message resumes its session as a chat: the run doesn't wait for it.
  */
+/** Stops this agent while it works; the rest of the run goes on, and Retry resumes it */
+export function StopAgent({ job, small }: { job: Job; small?: boolean }) {
+  const queryClient = useQueryClient()
+  const stop = useMutation({
+    mutationFn: () => api.stopJob(job.id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['runs'] }),
+  })
+  if (job.state !== 'running' && job.state !== 'waiting') return null
+  return (
+    <>
+      <button
+        type="button"
+        className={cn('ct-btn ct-btn-danger', small && 'ct-btn-sm')}
+        disabled={stop.isPending}
+        title="Stops this agent only. The step shows as interrupted, and Resume picks its session up again."
+        onClick={() => stop.mutate()}
+      >
+        Stop agent
+      </button>
+      {stop.error && <p className="text-xs text-ct-failed">{(stop.error as unknown as AppError).message}</p>}
+    </>
+  )
+}
+
 export function Talk({ run, job, bare }: { run: Run; job: Job; bare?: boolean }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
@@ -216,6 +240,7 @@ export function Talk({ run, job, bare }: { run: Run; job: Job; bare?: boolean })
                 ? 'It reads this once it has answered.'
                 : 'Its session picks up again to answer you. The run doesn’t wait.'}
           </span>
+          {bare && (job.kind === 'agent' || job.kind === 'action') && <StopAgent job={job} small />}
           <button type="submit" className="ct-btn ct-btn-sm ct-btn-primary" disabled={!text.trim() || send.isPending}>
             Send <kbd className="ml-1 text-[11px] opacity-60">Ctrl ↵</kbd>
           </button>
@@ -479,6 +504,7 @@ export function JobPanel({ run, stepId, onOpenSession }: { run: Run; stepId: str
                   Open agent session
                 </button>
               )}
+              {runsAgent && job && <StopAgent job={job} />}
             </div>
           )}
         </>

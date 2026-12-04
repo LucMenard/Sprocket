@@ -99,6 +99,9 @@ pub struct Trigger {
     /// What the run is asked (`{{ request }}`); after another workflow, that run's request when left out
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
+    /// Turned off: kept as it is, but it starts nothing until it is turned on again
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub off: bool,
 }
 
 /// A schedule's cron expression, read.
@@ -119,6 +122,7 @@ fn check_trigger(workflow: &str, for_requests: bool, t: &Trigger) -> Result<Trig
         webhook: t.webhook,
         folder: text(&t.folder),
         request: text(&t.request),
+        off: t.off,
     };
     let kinds = [t.schedule.is_some(), t.after.is_some(), t.webhook].iter().filter(|k| **k).count();
     if kinds != 1 {
