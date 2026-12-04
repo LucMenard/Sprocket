@@ -1,10 +1,30 @@
 import { cn } from "cn"
 import * as ResizablePrimitive from "react-resizable-panels"
+import { useDefaultLayout } from "react-resizable-panels"
 
-function ResizablePanelGroup({
-  className,
-  ...props
-}: ResizablePrimitive.GroupProps) {
+type GroupProps = ResizablePrimitive.GroupProps & {
+  /** Keeps the sizes you drag to, under this name, for the next time the group shows (in localStorage) */
+  saveAs?: string
+  /** With saveAs, when the group's panels change: the ids shown now, so each set keeps its own sizes */
+  panelIds?: string[]
+}
+
+function ResizablePanelGroup({ saveAs, panelIds, ...props }: GroupProps) {
+  return saveAs ? <SavedGroup saveAs={saveAs} panelIds={panelIds} {...props} /> : <Group {...props} />
+}
+
+function SavedGroup({ saveAs, panelIds, ...props }: GroupProps & { saveAs: string }) {
+  // Only what you drag is kept: not the sizes a smaller window squeezes the panels to
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+    id: `sprocket-panels:${saveAs}`,
+    panelIds,
+    storage: localStorage,
+    onlySaveAfterUserInteractions: true,
+  })
+  return <Group defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} {...props} />
+}
+
+function Group({ className, ...props }: ResizablePrimitive.GroupProps) {
   return (
     <ResizablePrimitive.Group
       data-slot="resizable-panel-group"
