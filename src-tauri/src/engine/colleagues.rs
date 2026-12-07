@@ -105,6 +105,9 @@ fn start(conn: &Connection, request_id: &str, job_id: &str, agent: &str, questio
     steps::activity(conn, &run.id, Some(&id), "job.started", &format!("{agent}, asked by {}", steps::label(&asker.step_id, &asker.scope)))?;
     let mut spec = steps::agent_spec(&run, agent)?;
     spec.colleagues = Vec::new();
+    if let Some(left) = steps::budget_left(conn, &run.id, out)? {
+        steps::within_budget(&mut spec, left);
+    }
     out.messages.push(CoreMessage::JobStart {
         job_id: id,
         cwd: run.folder.clone(),

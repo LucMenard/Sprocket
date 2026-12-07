@@ -5,6 +5,7 @@ import { query, type CanUseTool, type HookCallback, type Options, type Permissio
 import { allowedBashCall } from './bash.ts'
 import { noHooksFolder, withoutGitHooks } from './git-env.ts'
 import { outsideFolder } from './paths.ts'
+import { readsOnlyCall } from './reads.ts'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
 
@@ -173,8 +174,10 @@ export class Jobs {
     // A member that isn't the team's writer: only what reads, beside Sprocket's own tools and MCP servers
     // A shell command the agent type lets through (`allowBash`): it only reads, so it is never asked about
     const allowedCommand = (toolName: string, input: unknown) => toolName === 'Bash' && allowedBashCall(input, agent.allowBash)
+    // A tool that reads, or a shell command that only reads (`git diff … | head`): what "before-writes" lets through
+    const reads = (toolName: string, input: unknown) => isReadOnly(toolName) || (toolName === 'Bash' && readsOnlyCall(input))
     const refused = (toolName: string, input: unknown) =>
-      agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !isReadOnly(toolName) && !allowedCommand(toolName, input)
+      agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !reads(toolName, input) && !allowedCommand(toolName, input)
     // A question reads only in its folder: what the code under review asks for elsewhere stays unread
     const leaves = (toolName: string, input: unknown) => (agent.folderOnly ? outsideFolder(toolName, input, cwd) : null)
     const canUseTool: CanUseTool = async (toolName, input, { signal }) => {
@@ -184,7 +187,7 @@ export class Jobs {
       if (agent.ask === 'never' || toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, input)) {
         return { behavior: 'allow', updatedInput: input }
       }
-      if (agent.ask === 'before-writes' && isReadOnly(toolName)) return { behavior: 'allow', updatedInput: input }
+      if (agent.ask === 'before-writes' && reads(toolName, input)) return { behavior: 'allow', updatedInput: input }
       return this.askCore(jobId, toolName, input, signal)
     }
     // Runs before Claude Code's own permission rules. It refuses MCP servers the agent type doesn't
@@ -218,7 +221,7 @@ export class Jobs {
       const ours = toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, toolInput)
       // On a pull request, the user's own allow rules don't let a call through unasked: everything but reading goes
       // to canUseTool, so the agent type's policy decides
-      const askAnyway = agent.ask === 'every-action' || (agent.userSettingsOnly && !isReadOnly(toolName))
+      const askAnyway = agent.ask === 'every-action' || (agent.userSettingsOnly && !reads(toolName, toolInput))
       if (askAnyway && !ours) {
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
       }

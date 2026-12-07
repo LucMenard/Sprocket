@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type SettingsCategory = 'appearance' | 'updates' | 'data' | 'shortcuts' | 'about'
+export type SettingsCategory = 'general' | 'appearance' | 'notifications' | 'agents' | 'local-api' | 'updates' | 'data' | 'shortcuts' | 'about'
 
 /** The dialogs over every screen: Settings (open at a category) and the command palette. Ctrl , and Ctrl K open them. */
 export const useDialogs = create<{

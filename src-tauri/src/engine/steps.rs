@@ -25,6 +25,24 @@ pub struct Out {
     pub workflows_dir: PathBuf,
     /// Worktrees to make once the change is saved, for launch steps on another ticket
     pub prepare: Vec<Prepare>,
+    /// The most one run may spend (Settings › Agents); none: no such limit
+    pub run_budget: Option<f64>,
+}
+
+/// What the run has left to spend, when runs have a budget: what its jobs cost so far, taken off it. A job still
+/// working counts once it ends, so jobs side by side may go past it.
+pub fn budget_left(conn: &Connection, run_id: &str, out: &Out) -> Result<Option<f64>> {
+    let Some(budget) = out.run_budget else { return Ok(None) };
+    let spent: f64 = conn.query_row("SELECT coalesce(sum(cost_usd), 0) FROM jobs WHERE run_id = ?1", [run_id], |r| r.get(0))?;
+    Ok(Some(budget - spent))
+}
+
+/// The agent's budget: its own, or what the run has left where that is less.
+pub fn within_budget(spec: &mut AgentSpec, left: f64) {
+    let left = left.max(0.01);
+    let mut limits = spec.limits.unwrap_or(Limits { max_turns: None, budget_usd: None, minutes: None });
+    limits.budget_usd = Some(limits.budget_usd.map_or(left, |b| b.min(left)));
+    spec.limits = Some(limits);
 }
 
 pub struct RunRow {
@@ -528,6 +546,13 @@ fn start_step(conn: &Connection, run: &RunRow, step: &Step, scope: &str, feedbac
     }
     let mut agent = agent_spec(run, step.agent.as_deref().unwrap_or_default())?;
     agent.findings = step.findings;
+    if let Some(left) = budget_left(conn, &run.id, out)? {
+        if left <= 0.0 {
+            let budget = out.run_budget.unwrap_or_default();
+            return fail_job(conn, &run.id, &job_id, &format!("The run used its budget of ${budget:.2} (Settings › Agents)"));
+        }
+        within_budget(&mut agent, left);
+    }
     let cwd = run.folder.clone();
     let output_schema = step.output_schema();
     activity(conn, &run.id, Some(&job_id), if session.is_some() { "job.resumed" } else { "job.started" }, &name)?;

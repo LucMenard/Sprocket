@@ -333,7 +333,11 @@ export function WorkflowsView() {
                 <h2 className="truncate text-lg font-semibold">{draft ? draft.name || 'Untitled' : 'Workflows'}</h2>
                 {draft && (
                   <span className="truncate text-xs text-[var(--mfg)]">
-                    {editing.dirty ? 'Unsaved changes' : `Starts on: ${triggerSub(draft)}`}
+                    {editing.dirty
+                      ? 'Unsaved changes'
+                      : save.data?.id === saved?.id && save.data?.version === saved?.version
+                        ? `Saved as version ${saved?.version}`
+                        : `Starts on: ${triggerSub(draft)} · version ${saved?.version ?? 1}`}
                     {problem && <span className="ml-2 text-[var(--t-f)]">{problem}</span>}
                   </span>
                 )}

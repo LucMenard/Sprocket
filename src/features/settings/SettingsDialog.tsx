@@ -1,9 +1,10 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Switch } from '@/components/Switch'
 import { canUpdate, useRunsGoing, useUpdates } from '@/features/update/updateStore'
-import { api } from '@/lib/api'
+import { api, type AppError, type CoreSettings } from '@/lib/api'
 import type { SettingsCategory } from '@/lib/dialogs'
 import { useStatus } from '@/lib/queries'
 import { setThemePreference, useThemePreference, type ThemePreference } from '@/lib/theme'
@@ -12,7 +13,15 @@ import { cn } from '@/lib/utils'
 const REPO_URL = 'https://github.com/LucMenard/Sprocket'
 
 const CATEGORIES: { id: SettingsCategory; label: string; what: string }[] = [
+  { id: 'general', label: 'General', what: 'How Sprocket runs on this computer.' },
   { id: 'appearance', label: 'Appearance', what: 'How Sprocket looks on this computer.' },
+  { id: 'notifications', label: 'Notifications', what: 'When Sprocket asks for your attention.' },
+  { id: 'agents', label: 'Agents', what: 'Limits for every run. Each agent type can set its own, lower ones.' },
+  {
+    id: 'local-api',
+    label: 'Local API',
+    what: 'Tracket and LeafDiff find Sprocket here. When Sprocket refuses one, it hides its Sprocket features.',
+  },
   { id: 'updates', label: 'Updates', what: 'New versions come from GitHub, and are installed only when you say so.' },
   { id: 'data', label: 'Data', what: 'What Sprocket keeps on this computer, and what leaves it.' },
   { id: 'shortcuts', label: 'Shortcuts', what: 'Everything is also in the command palette.' },
@@ -65,6 +74,117 @@ function AppearanceSettings() {
     <Row label="Theme" hint={preference === 'system' ? 'Follows Windows' : 'Light or dark, whatever Windows uses'}>
       <Choice label="Theme" value={preference} options={THEMES} onChange={setThemePreference} />
     </Row>
+  )
+}
+
+/** The settings the core keeps, changed one at a time; the switch moves at once and comes back if saving fails */
+function useCoreSettings() {
+  const queryClient = useQueryClient()
+  const query = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  const save = useMutation<CoreSettings, AppError, Partial<CoreSettings>, CoreSettings | undefined>({
+    mutationFn: (change) => api.setSettings({ ...query.data!, ...change }),
+    onMutate: (change) => {
+      const before = queryClient.getQueryData<CoreSettings>(['settings'])
+      if (before) queryClient.setQueryData(['settings'], { ...before, ...change })
+      return before
+    },
+    onError: (_e, _change, before) => queryClient.setQueryData(['settings'], before),
+    onSuccess: (saved) => queryClient.setQueryData(['settings'], saved),
+  })
+  return { settings: query.data, error: (query.error as AppError | null)?.message ?? save.error?.message, set: save.mutate }
+}
+
+function SettingSwitch({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean | undefined; onChange: (on: boolean) => void }) {
+  return (
+    <Row label={label} hint={hint}>
+      <Switch label={label} checked={!!checked} disabled={checked === undefined} onChange={onChange} />
+    </Row>
+  )
+}
+
+function GeneralSettings() {
+  const { settings, error, set } = useCoreSettings()
+  const queryClient = useQueryClient()
+  const autostart = useQuery({ queryKey: ['autostart'], queryFn: api.autostart })
+  const flip = useMutation<boolean, AppError, boolean>({
+    mutationFn: api.setAutostart,
+    onSuccess: (on) => queryClient.setQueryData(['autostart'], on),
+  })
+  return (
+    <>
+      <SettingSwitch label="Start with Windows" hint="Sprocket waits in the tray for work" checked={flip.isPending ? flip.variables : autostart.data} onChange={(on) => flip.mutate(on)} />
+      <SettingSwitch
+        label="Keep running when the window is closed"
+        hint={settings?.keepRunning === false ? 'Closing the window quits Sprocket, and stops its runs' : 'Runs continue in the background'}
+        checked={settings?.keepRunning}
+        onChange={(keepRunning) => set({ keepRunning })}
+      />
+      {(error ?? flip.error?.message) && <p className="text-xs text-[var(--t-f)]">{error ?? flip.error?.message}</p>}
+    </>
+  )
+}
+
+function NotificationSettings() {
+  const { settings, error, set } = useCoreSettings()
+  return (
+    <>
+      <SettingSwitch label="A run needs your approval" hint="Windows notification, and a badge on Runs" checked={settings?.notifyWaiting} onChange={(notifyWaiting) => set({ notifyWaiting })} />
+      <SettingSwitch label="A run failed" hint="Windows notification" checked={settings?.notifyFailed} onChange={(notifyFailed) => set({ notifyFailed })} />
+      <SettingSwitch label="A run finished" hint="Quiet by default" checked={settings?.notifyPassed} onChange={(notifyPassed) => set({ notifyPassed })} />
+      {error && <p className="text-xs text-[var(--t-f)]">{error}</p>}
+    </>
+  )
+}
+
+function AgentSettings() {
+  const { settings, error, set } = useCoreSettings()
+  const saved = settings?.runBudgetUsd == null ? '' : String(settings.runBudgetUsd)
+  const [text, setText] = useState<string | null>(null)
+  const shown = text ?? saved
+  const commit = () => {
+    if (text === null) return
+    const value = text.trim() === '' ? null : Number(text)
+    setText(null)
+    if (value !== null && !(value > 0)) return
+    if (value !== (settings?.runBudgetUsd ?? null)) set({ runBudgetUsd: value })
+  }
+  return (
+    <>
+      <Row label="Budget per run" hint={saved ? 'A run stops when it reaches this amount' : 'None: each agent type stops at its own limit'}>
+        <span className="flex items-center gap-1.5">
+          <span className="text-[13px] text-[var(--mfg)]">$</span>
+          <input
+            className="ct-input w-24"
+            type="number"
+            min={0.5}
+            step={0.5}
+            placeholder="No limit"
+            aria-label="Budget per run, in dollars"
+            value={shown}
+            disabled={!settings}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && commit()}
+          />
+        </span>
+      </Row>
+      {error && <p className="text-xs text-[var(--t-f)]">{error}</p>}
+    </>
+  )
+}
+
+function LocalApiSettings() {
+  const { settings, error, set } = useCoreSettings()
+  const address = useStatus().data?.apiAddress
+  return (
+    <>
+      <Row label="Address" hint="Only this computer can connect">
+        <span className="text-[13px] ct-mono">{address ?? 'Not listening'}</span>
+      </Row>
+      <SettingSwitch label="Allow Tracket" hint="Ticket events, drops and ticket drafting" checked={settings?.allowTracket} onChange={(allowTracket) => set({ allowTracket })} />
+      <SettingSwitch label="Allow LeafDiff" hint="Reviews and fixes on pull requests" checked={settings?.allowLeafDiff} onChange={(allowLeafDiff) => set({ allowLeafDiff })} />
+      {error && <p className="text-xs text-[var(--t-f)]">{error}</p>}
+    </>
   )
 }
 
@@ -278,7 +398,11 @@ export function SettingsDialog({ onClose, initial = 'appearance' }: { onClose: (
             </button>
           </div>
           <p className="mb-1 text-[13px] leading-normal text-[var(--mfg)]">{current.what}</p>
+          {category === 'general' && <GeneralSettings />}
           {category === 'appearance' && <AppearanceSettings />}
+          {category === 'notifications' && <NotificationSettings />}
+          {category === 'agents' && <AgentSettings />}
+          {category === 'local-api' && <LocalApiSettings />}
           {category === 'updates' && <UpdateSettings />}
           {category === 'data' && <DataSettings />}
           {category === 'shortcuts' && <ShortcutSettings />}
