@@ -175,7 +175,7 @@ export class Jobs {
     // A shell command the agent type lets through (`allowBash`): it only reads, so it is never asked about
     const allowedCommand = (toolName: string, input: unknown) => toolName === 'Bash' && allowedBashCall(input, agent.allowBash)
     // A tool that reads, or a shell command that only reads (`git diff … | head`): what "before-writes" lets through
-    const reads = (toolName: string, input: unknown) => isReadOnly(toolName) || (toolName === 'Bash' && readsOnlyCall(input))
+    const reads = (toolName: string, input: unknown) => isReadOnly(toolName) || (toolName === 'Bash' && readsOnlyCall(input, !agent.userSettingsOnly && !agent.folderOnly))
     const refused = (toolName: string, input: unknown) =>
       agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !reads(toolName, input) && !allowedCommand(toolName, input)
     // A question reads only in its folder: what the code under review asks for elsewhere stays unread

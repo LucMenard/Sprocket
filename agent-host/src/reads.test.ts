@@ -17,6 +17,23 @@ test('reads, joined as agents join them, run without asking', () => {
     'git show HEAD:src/a.ts 2>/dev/null || echo missing',
     'ls src\nwc -l src/a.cs',
     'git status --short',
+    'find . -name "*.yaml" | head',
+    'find src -type f -name "*.cs" -newer a.txt | wc -l',
+    'grep -rnE "foo$|bar$" src',
+    'grep -rn "/api/v1" src --include=*.{yaml,yml}',
+    'grep -rn foo src || true',
+    'git -C src log --oneline -5',
+    'git branch --show-current',
+    'git branch -a',
+    'git remote -v',
+    'git ls-tree -r HEAD',
+    'git cat-file -p HEAD:a.ts',
+    'git rev-list --count HEAD',
+    'git grep -n foo -- src',
+    'diff a.txt b.txt',
+    'test -f a.txt && cat a.txt',
+    'cat a{b,c}',
+    'cd src/k8s/shared-apps/StandaloneInferenceServer && grep -rn -i "NetworkPolicy\\|AuthorizationPolicy\\|kind: Service" --include=*.yaml --include=*.gotmpl --include=*.tpl . | head -50',
   ]) {
     assert.ok(readsOnly(command), command)
   }
@@ -24,6 +41,47 @@ test('reads, joined as agents join them, run without asking', () => {
 
 test('anything that could write, run or reach out is asked about', () => {
   for (const command of [
+    'find . -exec rm {} ;',
+    'find . -name x -delete',
+    'find . -fprint out.txt',
+    'find . -execdir sh -c x ;',
+    'find /etc -name x',
+    'find *.yaml',
+    'grep -e foo /etc/passwd',
+    'grep -rn foo /etc/passwd',
+    'grep -rnf /etc/passwd src',
+    'grep --file=/etc/passwd src',
+    'grep -1e foo /etc/passwd',
+    'grep "$HOME" a',
+    'grep "$(id)" a',
+    'grep "$1" a',
+    'echo "${x}"',
+    'ls {a,b}/../x',
+    'ls .{,}.',
+    'ls {/etc,b}',
+    'ls {a..z}',
+    'ls {a}',
+    'ls {',
+    'git -C ../x log',
+    'git -C /x log',
+    'git -C src',
+    'git branch newbranch',
+    'git branch -D main',
+    'git branch --list x',
+    'git remote add x y',
+    'git remote remove origin',
+    'git grep -O less foo',
+    'git grep --open-files-in-pager=sh foo',
+    'git cat-file --filters HEAD:a.ts',
+    'cd',
+    'cd ..',
+    'cd ../x && ls',
+    'cd /etc && ls',
+    'cd C:/x && ls',
+    'cd - && ls',
+    'cd a b && ls',
+    'cd src/* && ls',
+    'cd "$HOME" && ls',
     'git diff && git push',
     'git log | sh',
     'git diff > out.txt',
@@ -71,7 +129,7 @@ test('anything that could write, run or reach out is asked about', () => {
     '(git diff)',
     '{ git diff; }',
     'git diff \\\n--output=x',
-    'cat a{b,c}',
+    'cat a{b,/etc/passwd}',
     'rm -rf .',
     'npm test',
     'xargs rm < files',
@@ -83,6 +141,17 @@ test('anything that could write, run or reach out is asked about', () => {
     ';',
   ]) {
     assert.ok(!readsOnly(command), command)
+  }
+})
+
+test('climbing with .. is a read only for agents in the user\'s own repositories', () => {
+  const up = 'grep -n "a\\|b" -r ../../ --include=*.md 2>/dev/null | grep -v node_modules | head'
+  assert.ok(!readsOnly(up))
+  assert.ok(readsOnly(up, true))
+  assert.ok(readsOnly('cd .. && ls ../x', true))
+  assert.ok(readsOnlyCall({ command: up }, true))
+  for (const command of ['cat /etc/passwd', 'ls C:/x', 'cd /etc && ls', 'grep -rn x ../../ > out.txt', 'rm -rf ..', 'cat --file=/etc/passwd']) {
+    assert.ok(!readsOnly(command, true), command)
   }
 })
 
