@@ -7,6 +7,7 @@
 //! All state is in SQLite and every change also writes an activity row, so the app can restart
 //! (or the host crash) without losing track: gates survive, running jobs come back Interrupted.
 
+mod approvals;
 mod board;
 mod colleagues;
 mod findings;
@@ -17,8 +18,10 @@ mod team;
 mod signals;
 mod steps;
 mod talk;
+mod transcript;
 pub mod triggers;
 mod views;
+pub use views::RUNS_SHOWN;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +35,8 @@ use crate::error::{AppError, Result};
 use crate::host::protocol::{Behavior, CoreMessage, HostMessage};
 use crate::workflow::{self, Workflow};
 use steps::{load_run, Ended, Out};
+pub use approvals::{PendingApproval, RuleView};
+pub use views::Held;
 pub use board::NoteView;
 pub use findings::{FindingView, NewFinding};
 pub use pull_request::PullRequestRef;
@@ -49,6 +54,8 @@ pub trait Sink: Send + Sync {
     fn host_ready(&self) -> bool;
     /// Runs changed: the UI reloads them
     fn changed(&self);
+    /// An agent said something: only the event stream hears of it (the UI polls a running transcript)
+    fn said(&self) {}
 }
 
 /// What the agent host tells the engine.
@@ -65,10 +72,10 @@ pub struct StartRun {
     /// None: a run on the folder, with no Jira ticket
     #[serde(default)]
     pub ticket: Option<TicketRef>,
-    /// A GitHub pull request instead of a ticket (Difflet); never both
+    /// A GitHub pull request instead of a ticket (LeafDiff); never both
     #[serde(default)]
     pub pull_request: Option<PullRequestRef>,
-    /// The ticket's worktree, made by Tracket; the pull request's checkout, made by Difflet; the repository, for
+    /// The ticket's worktree, made by Tracket; the pull request's checkout, made by LeafDiff; the repository, for
     /// a run with neither
     pub folder: String,
     pub started_by: String,
@@ -81,6 +88,8 @@ pub struct Engine {
     db: Db,
     sink: Box<dyn Sink>,
     workflows_dir: PathBuf,
+    /// The most one run may spend (Settings › Agents)
+    run_budget: std::sync::Mutex<Option<f64>>,
 }
 
 /// `ABC-123`, the same rule as Tracket's.
@@ -105,7 +114,20 @@ fn valid_issue_key(key: &str) -> bool {
 
 impl Engine {
     pub fn new(db: Db, sink: Box<dyn Sink>, workflows_dir: PathBuf) -> Self {
-        Self { db, sink, workflows_dir }
+        Self { db, sink, workflows_dir, run_budget: std::sync::Mutex::new(None) }
+    }
+
+    /// The most one run may spend from now on; none: no such limit. Jobs already working keep theirs.
+    pub fn set_run_budget(&self, budget: Option<f64>) {
+        *self.run_budget.lock().unwrap_or_else(|e| e.into_inner()) = budget;
+    }
+
+    /// Every recent run's state, newest first, with its workflow's name and its number: what notifications watch.
+    pub fn run_states(&self) -> Result<Vec<(String, String, String, i64)>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut statement = conn.prepare("SELECT id, state, workflow_name, number FROM runs ORDER BY started_at DESC LIMIT 200")?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Runs one change in a transaction, then sends what it queued for the host and tells the UI.
@@ -122,7 +144,13 @@ impl Engine {
     /// The change itself: the transaction, then the host's messages and the UI.
     fn apply<T>(&self, notify: bool, f: impl FnOnce(&Connection, &mut Out) -> Result<T>) -> Result<(T, Vec<steps::Prepare>)> {
         let mut out =
-            Out { ready: self.sink.host_ready(), messages: Vec::new(), workflows_dir: self.workflows_dir.clone(), prepare: Vec::new() };
+            Out {
+                ready: self.sink.host_ready(),
+                messages: Vec::new(),
+                workflows_dir: self.workflows_dir.clone(),
+                prepare: Vec::new(),
+                run_budget: *self.run_budget.lock().unwrap_or_else(|e| e.into_inner()),
+            };
         let value = {
             let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
             let tx = conn.unchecked_transaction()?;
@@ -182,6 +210,9 @@ impl Engine {
             .iter()
             .find(|t| t.webhook)
             .ok_or_else(|| AppError::new("notFound", format!("{} has no webhook trigger", wf.name)))?;
+        if trigger.off {
+            return Err(AppError::new("conflict", format!("The webhook of {} is turned off", wf.name)));
+        }
         if request.is_some_and(|r| r.chars().count() > MAX_HOOK_REQUEST) {
             return Err(AppError::new("invalid", format!("The request is longer than {MAX_HOOK_REQUEST} characters")));
         }
@@ -193,7 +224,8 @@ impl Engine {
     /// Starts each schedule whose time has come: called every few seconds, with the time now.
     pub fn tick_schedules(&self, now: chrono::DateTime<chrono::Local>) -> Result<()> {
         for wf in workflow::load_all(&self.workflows_dir)?.workflows {
-            for t in wf.triggers.iter().filter(|t| t.schedule.is_some()) {
+            // A schedule turned off isn't looked at: turned on again, a time that went by long ago is skipped
+            for t in wf.triggers.iter().filter(|t| t.schedule.is_some() && !t.off) {
                 let Ok(cron) = workflow::cron(t.schedule.as_deref().unwrap_or_default()) else { continue };
                 let key = triggers::mark_key(t);
                 let last = {
@@ -277,20 +309,43 @@ impl Engine {
 
     /// Approve or reject a pending gate or tool ask.
     pub fn decide(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str) -> Result<()> {
+        self.decide_with(approval_id, approve, reason, by, false).map(|_| ())
+    }
+
+    /// Like `decide`; `always` also remembers an approved tool ask as a rule, so the same ask is answered by itself
+    /// next time. Returns the rule, or None when nothing was remembered (a gate, a rejection, or an ask too open
+    /// to remember).
+    pub fn decide_with(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool) -> Result<Option<RuleView>> {
+        self.decide_core(approval_id, approve, reason, by, always, false)
+    }
+
+    /// Decides now. A held approval can only be decided by its own timer (`release`), so a direct decision can't
+    /// slip past an undo.
+    fn decide_core(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool, release: bool) -> Result<Option<RuleView>> {
+        if always && !approve {
+            return Err(AppError::new("invalid", "Only an approval can be remembered as always"));
+        }
         self.change(|conn, out| {
-            let row: Option<(String, String, Option<String>, Option<String>)> = conn
+            let rule = if always { approvals::remember(conn, approval_id, by)? } else { None };
+            // kind, run, job, the agent's ask, and whether a decision is held
+            type Pending = (String, String, Option<String>, Option<String>, bool);
+            let row: Option<Pending> = conn
                 .query_row(
-                    "SELECT kind, run_id, job_id, ask_id FROM approvals WHERE id = ?1 AND state = 'pending'",
+                    "SELECT kind, run_id, job_id, ask_id, hold_until IS NOT NULL FROM approvals WHERE id = ?1 AND state = 'pending'",
                     [approval_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
-            let Some((kind, run_id, job_id, ask_id)) = row else {
+            let Some((kind, run_id, job_id, ask_id, held)) = row else {
                 return Err(AppError::new("conflict", "That approval was already decided, or has expired"));
             };
+            if held && !release {
+                return Err(AppError::new("conflict", "That approval is already decided and about to apply: undo it first to decide again"));
+            }
             let state = if approve { "approved" } else { "rejected" };
             conn.execute(
-                &format!("UPDATE approvals SET state = ?2, reason = ?3, decided_by = ?4, decided_at = {NOW} WHERE id = ?1"),
+                &format!("UPDATE approvals SET state = ?2, reason = ?3, decided_by = ?4, decided_at = {NOW},
+                    hold_decision = NULL, hold_reason = NULL, hold_by = NULL, hold_always = 0, hold_until = NULL WHERE id = ?1"),
                 params![approval_id, state, reason, by],
             )?;
             steps::activity(conn, &run_id, job_id.as_deref(), &format!("{kind}.{state}"), &match &reason { Some(r) => format!("{by}: {r}"), None => by.to_string() })?;
@@ -303,7 +358,8 @@ impl Engine {
                     message: reason,
                 });
                 conn.execute("UPDATE jobs SET state = 'running' WHERE id = ?1 AND state = 'waiting'", [&job_id])?;
-                return steps::refresh_waiting(conn, &run_id);
+                steps::refresh_waiting(conn, &run_id)?;
+                return Ok(rule);
             }
 
             // A run stopped elsewhere (an interrupted loop item) can't go on from here: resume it first.
@@ -316,7 +372,8 @@ impl Engine {
             if gate.kind == "team" {
                 // A team stopped at a limit: go on, or fail the step
                 team::decide_limit(conn, &run, &gate, approve, out)?;
-                return steps::drive(conn, &run_id, out);
+                steps::drive(conn, &run_id, out)?;
+                return Ok(rule);
             }
             if approve {
                 steps::end_job(conn, &job_id, Ended { output: reason.as_deref(), ..Ended::new("done") })?;
@@ -326,8 +383,68 @@ impl Engine {
                 let feedback = reason.unwrap_or_else(|| "Rejected without a reason".into());
                 steps::send_back(conn, &run, &gate, feedback, out)?;
             }
-            steps::drive(conn, &run_id, out)
+            steps::drive(conn, &run_id, out)?;
+            Ok(rule)
         })
+    }
+
+    /// Decides in `seconds` unless undone first (see `approvals::hold`). The run goes on only when the time is up.
+    pub fn hold_decision(&self, approval_id: &str, approve: bool, reason: Option<String>, by: &str, always: bool, seconds: u32) -> Result<Held> {
+        self.change(|conn, _| approvals::hold(conn, approval_id, approve, reason.as_deref(), by, always, seconds))
+    }
+
+    /// Takes a held decision back, while its time has not passed.
+    pub fn undo_decision(&self, approval_id: &str, by: &str) -> Result<()> {
+        self.change(|conn, _| {
+            let (run_id, job_id) = approvals::undo(conn, approval_id)?;
+            steps::activity(conn, &run_id, job_id.as_deref(), "approval.undone", by)
+        })
+    }
+
+    /// Applies the held decisions whose time has passed. Returns how many.
+    pub fn apply_due_decisions(&self) -> usize {
+        let due = {
+            let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+            approvals::due(&conn).unwrap_or_default()
+        };
+        let mut applied = 0;
+        for d in due {
+            match self.decide_core(&d.id, d.approve, d.reason, &d.by, d.always, true) {
+                Ok(_) => applied += 1,
+                // Its run was cancelled meanwhile: the approval expired, nothing to apply
+                Err(e) => log::warn!("engine: applying a held decision: {}", e.message),
+            }
+        }
+        applied
+    }
+
+    /// Every pending approval of every run, oldest first.
+    pub fn pending_approvals(&self) -> Result<Vec<PendingApproval>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::pending(&conn)
+    }
+
+    /// The picture the event stream compares: the pending approvals and every run's state, read together.
+    pub fn picture(&self) -> Result<crate::events::Picture> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(crate::events::Picture::new(approvals::pending(&conn)?, approvals::run_states(&conn)?).with_said(transcript::active_counts(&conn)?))
+    }
+
+    /// How an approval ended, for the event stream.
+    pub fn approval_state(&self, id: &str) -> Option<String> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::state_of(&conn, id).ok().flatten()
+    }
+
+    /// What "always allow" remembered.
+    pub fn approval_rules(&self) -> Result<Vec<RuleView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::rules(&conn)
+    }
+
+    pub fn remove_approval_rule(&self, id: i64) -> Result<()> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        approvals::remove(&conn, id)
     }
 
     /// A person's note on a run's board, for everyone or for someone (`to`: a step or an agent type).
@@ -353,6 +470,21 @@ impl Engine {
         })
     }
 
+    /// Stops one agent while it works (see `steps::stop_job`): an agent or action step, or a talk after one. A team
+    /// member is stopped with its team's step, by cancelling the run.
+    pub fn stop_job(&self, job_id: &str, by: &str) -> Result<()> {
+        self.change(|conn, out| {
+            let job = steps::job(conn, job_id)?.ok_or_else(|| AppError::new("notFound", "No such job"))?;
+            if !matches!(job.kind.as_str(), "agent" | "action" | "chat") {
+                return Err(AppError::new("conflict", "Only an agent's own session can be stopped; cancel the run to stop the rest"));
+            }
+            if !matches!(job.state.as_str(), "running" | "waiting") {
+                return Err(AppError::new("conflict", format!("The agent is not working: it is {}", job.state)));
+            }
+            steps::stop_job(conn, &job, by, out)
+        })
+    }
+
     /// Runs a failed or interrupted step again. An agent resumes its session when it has one.
     pub fn retry_job(&self, job_id: &str) -> Result<()> {
         self.change(|conn, out| {
@@ -369,7 +501,25 @@ impl Engine {
     /// A message from you to the agent of a step: read at its next turn while it works, or a chat on its session
     /// once it has ended. The run never waits for it.
     pub fn say_to_job(&self, job_id: &str, text: &str) -> Result<()> {
-        self.change(|conn, out| talk::say(conn, job_id, text, out))
+        self.change(|conn, out| talk::say(conn, job_id, text, None, out))
+    }
+
+    /// A message from an app (over the local API). Never on a pull request's run: those agents read someone else's
+    /// code and nothing but reading runs there without asking, so an app asks questions instead.
+    pub fn say_from_app(&self, job_id: &str, text: &str, by: &str) -> Result<()> {
+        self.change(|conn, out| {
+            let j = steps::job(conn, job_id)?.ok_or_else(|| AppError::new("notFound", "No such job"))?;
+            if load_run(conn, &j.run_id)?.pr_key.is_some() {
+                return Err(AppError::new("invalid", "An agent reviewing a pull request can't be talked to from here: ask a question instead"));
+            }
+            talk::say(conn, job_id, text, Some(by), out)
+        })
+    }
+
+    /// The conversation with a step's agent, from line `after` on.
+    pub fn transcript(&self, job_id: &str, after: i64) -> Result<transcript::Transcript> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        transcript::project(&conn, job_id, after)
     }
 
     pub fn on_host(&self, event: HostEvent) {
@@ -391,6 +541,9 @@ impl Engine {
         if let Err(e) = result {
             log::warn!("engine: {}", e.message);
         }
+        if !notify {
+            self.sink.said();
+        }
     }
 
     /// At start: nothing is running yet, so whatever was running before is Interrupted.
@@ -398,6 +551,7 @@ impl Engine {
         self.change(|conn, _| {
             review::interrupt_all(conn, "Sprocket was closed while it ran")?;
             questions::interrupt_all(conn, "Sprocket was closed while it was answered")?;
+            approvals::clear_holds(conn)?;
             steps::interrupt_all(conn, "Sprocket was closed while it ran")
         })
     }
@@ -433,6 +587,12 @@ impl Engine {
     pub fn runs(&self, ticket: Option<&str>) -> Result<Vec<RunView>> {
         let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
         views::runs(&conn, views::RunsOf::from(ticket))
+    }
+
+    /// The latest `limit` runs (older ones on request), and every run still going.
+    pub fn runs_up_to(&self, ticket: Option<&str>, limit: u32) -> Result<Vec<RunView>> {
+        let conn = self.db.0.lock().unwrap_or_else(|e| e.into_inner());
+        views::runs_up_to(&conn, views::RunsOf::from(ticket), limit)
     }
 
     /// A run's findings, the same reports merged (see `findings::list`).

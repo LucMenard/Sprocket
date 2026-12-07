@@ -78,7 +78,7 @@ fn asking_a_reviewer_about_its_work_forks_its_session_on_the_pull_request() {
                 kind: None,
             }),
             folder: w.folder.clone(),
-            started_by: "Difflet: Luc".into(),
+            started_by: "LeafDiff: Luc".into(),
             request: None,
         })
         .unwrap();

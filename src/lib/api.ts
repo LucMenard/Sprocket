@@ -41,6 +41,15 @@ export interface AgentType {
   allowBash: string[]
   /** A shared agent type (agents/<id>.yaml), or one defined in a workflow file */
   shared: boolean
+  /** When each of its sessions stops; each left out: Claude Code's own limit */
+  limits: AgentLimits
+}
+
+export interface AgentLimits {
+  maxTurns?: number | null
+  budgetUsd?: number | null
+  /** Minutes of work, waiting for a person aside */
+  minutes?: number | null
 }
 
 export interface SharedAgent extends AgentType {
@@ -53,14 +62,14 @@ export interface AgentList {
 }
 
 /** What the agent type editor saves */
-export type AgentDraft = Pick<AgentType, 'description' | 'model' | 'ask' | 'tools' | 'mcp' | 'instructions' | 'board' | 'colleagues' | 'allowBash'>
+export type AgentDraft = Pick<AgentType, 'description' | 'model' | 'ask' | 'tools' | 'mcp' | 'instructions' | 'board' | 'colleagues' | 'allowBash' | 'limits'>
 
 /** What the workflow editor saves; the workflow's own agent types are kept from its file */
 export interface WorkflowDraft {
   name: string
   description: string
   offerInTracket: boolean
-  /** Offered in Difflet, on a pull request; steps read it as `{{ pr.number }}` and so on */
+  /** Offered in LeafDiff, on a pull request; steps read it as `{{ pr.number }}` and so on */
   offerForPullRequests: boolean
   /** Runs what someone asks in words (Tracket's "Ask an agent"), read as `{{ request }}` */
   forRequests: boolean
@@ -183,6 +192,8 @@ export interface Trigger {
   folder?: string | null
   /** What the run is asked; after another workflow, that run's request when empty */
   request?: string | null
+  /** Turned off: kept, but it starts nothing */
+  off?: boolean
 }
 
 /** A trigger as it went: a schedule's next times, and what its last try started. */
@@ -195,9 +206,24 @@ export interface TriggerStatus {
   error: string | null
 }
 
+/** The settings the core acts on; Start with Windows is Windows' own (getAutostart) */
+export interface CoreSettings {
+  /** Closing the window hides it, and runs go on; off: closing it quits */
+  keepRunning: boolean
+  notifyWaiting: boolean
+  notifyFailed: boolean
+  notifyPassed: boolean
+  /** The most one run may spend; none: no such limit */
+  runBudgetUsd?: number | null
+  allowTracket: boolean
+  allowLeafDiff: boolean
+}
+
 export interface Workflow {
   id: string
   name: string
+  /** How many times it was saved in Sprocket, from 1 */
+  version: number
   description: string
   offerInTracket: boolean
   offerForPullRequests: boolean
@@ -252,7 +278,7 @@ export interface Finding {
   at: string
 }
 
-/** A pull request a run works on, instead of a ticket (started by Difflet): on github.com, a GitHub Enterprise host, or
+/** A pull request a run works on, instead of a ticket (started by LeafDiff): on github.com, a GitHub Enterprise host, or
  * a GitLab (a merge request) */
 export interface PullRequest {
   /** `owner/name`, or `group/sub/project` on GitLab */
@@ -528,7 +554,8 @@ export const api = {
   /** The bearer token Tracket needs, from the keychain */
   apiToken: () => call<string>('api_token'),
   openDataDir: () => call<void>('open_data_dir'),
-  runs: (ticket?: string) => call<Run[]>('list_runs', { ticket: ticket ?? null }),
+  /** The latest `limit` runs (100 when left out), and every run still going however old */
+  runs: (ticket?: string, limit?: number) => call<Run[]>('list_runs', { ticket: ticket ?? null, limit: limit ?? null }),
   runFindings: (runId: string) => call<Finding[]>('run_findings', { runId }),
   startRun: (request: StartRunRequest) => call<Run>('start_run', { request }),
   decide: (id: string, approve: boolean, reason?: string) =>
@@ -536,6 +563,15 @@ export const api = {
   cancelRun: (id: string) => call<void>('cancel_run', { id }),
   postNote: (runId: string, body: string, to: string | null) => call<Note>('post_note', { runId, body, to }),
   retryJob: (id: string) => call<void>('retry_job', { id }),
+  /** Stops one agent while it works: its job is interrupted, and Retry resumes it */
+  stopJob: (id: string) => call<void>('stop_job', { id }),
+  settings: () => call<CoreSettings>('get_settings'),
+  setSettings: (settings: CoreSettings) => call<CoreSettings>('set_settings', { settings }),
+  /** Whether Windows starts Sprocket when you sign in */
+  autostart: () => call<boolean>('get_autostart'),
+  setAutostart: (on: boolean) => call<boolean>('set_autostart', { on }),
+  /** Turns one of a workflow's triggers (its place in `triggers`) on or off */
+  setTriggerOn: (workflow: string, index: number, on: boolean) => call<Workflow>('set_trigger_on', { workflow, index, on }),
   /** To a step's agent: read at its next turn while it works, or a chat on its session once it's over */
   sayToJob: (id: string, text: string) => call<void>('say_to_job', { id, text }),
   /** The agent session's messages, as the Agent SDK sent them */

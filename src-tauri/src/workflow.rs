@@ -30,11 +30,14 @@ const MORE_EXAMPLES: [(&str, &str); 5] = [
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileWorkflow {
     pub name: String,
+    /// How many times it was saved in Sprocket, from 1; left out until it is saved again
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub version: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     #[serde(default)]
     pub offer_in_tracket: bool,
-    /// Offered in Difflet: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
+    /// Offered in LeafDiff: it can run on a GitHub pull request, whose steps read it as `{{ pr.number }}` and so on
     #[serde(default, skip_serializing_if = "is_no")]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words (Tracket's "Ask an agent"): its steps read it as `{{ request }}`
@@ -99,6 +102,9 @@ pub struct Trigger {
     /// What the run is asked (`{{ request }}`); after another workflow, that run's request when left out
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
+    /// Turned off: kept as it is, but it starts nothing until it is turned on again
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub off: bool,
 }
 
 /// A schedule's cron expression, read.
@@ -119,6 +125,7 @@ fn check_trigger(workflow: &str, for_requests: bool, t: &Trigger) -> Result<Trig
         webhook: t.webhook,
         folder: text(&t.folder),
         request: text(&t.request),
+        off: t.off,
     };
     let kinds = [t.schedule.is_some(), t.after.is_some(), t.webhook].iter().filter(|k| **k).count();
     if kinds != 1 {
@@ -251,6 +258,10 @@ fn yes() -> bool {
 
 fn is_yes(b: &bool) -> bool {
     *b
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 fn is_no(b: &bool) -> bool {
@@ -592,9 +603,12 @@ pub struct Workflow {
     /// The file name without `.yaml`
     pub id: String,
     pub name: String,
+    /// How many times it was saved in Sprocket, from 1 (older runs' snapshots: 1)
+    #[serde(default = "one")]
+    pub version: u32,
     pub description: String,
     pub offer_in_tracket: bool,
-    /// Offered in Difflet, on a pull request
+    /// Offered in LeafDiff, on a pull request
     #[serde(default)]
     pub offer_for_pull_requests: bool,
     /// Runs what someone asks in words
@@ -624,7 +638,7 @@ pub struct Workflow {
 
 impl Workflow {
     /// Whether Tracket lists it: a workflow offered there, or one that runs what someone asks (its "Ask an agent").
-    /// One that runs what is asked on a pull request is Difflet's (its Fix), and not Tracket's unless offered there too.
+    /// One that runs what is asked on a pull request is LeafDiff's (its Fix), and not Tracket's unless offered there too.
     pub fn offered_in_tracket(&self) -> bool {
         self.offer_in_tracket || (self.for_requests && !self.offer_for_pull_requests)
     }
@@ -1120,6 +1134,7 @@ pub fn resolve(id: &str, file: &str, w: FileWorkflow, shared: &BTreeMap<String, 
     Ok(Workflow {
         id: id.to_string(),
         name: w.name,
+        version: w.version.max(1),
         description: w.description,
         offer_in_tracket: w.offer_in_tracket,
         offer_for_pull_requests: w.offer_for_pull_requests,
@@ -1304,6 +1319,7 @@ steps:
         // Writing it back gives the same workflow
         let file = FileWorkflow {
             name: w.name.clone(),
+            version: 1,
             description: String::new(),
             offer_in_tracket: false,
             offer_for_pull_requests: false,
@@ -1465,7 +1481,7 @@ board: false").contains("board"));
         let ids: Vec<_> = first.workflows.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(ids, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "fix-a-pull-request", "review-a-change", "review-a-pull-request"]);
         assert!(first.workflows[0].for_requests);
-        // What Tracket lists: its own, and "Ask an agent"; not what runs what Difflet asks on a pull request
+        // What Tracket lists: its own, and "Ask an agent"; not what runs what LeafDiff asks on a pull request
         let in_tracket: Vec<_> = first.workflows.iter().filter(|w| w.offered_in_tracket()).map(|w| w.id.as_str()).collect();
         assert_eq!(in_tracket, ["ask-an-agent", "build-a-feature", "design-a-feature", "fix-a-bug", "review-a-change"]);
         let fix = first.workflows.iter().find(|w| w.id == "fix-a-pull-request").unwrap();
@@ -1492,6 +1508,7 @@ board: false").contains("board"));
         // Written back as read
         let file = FileWorkflow {
             name: w.name.clone(),
+            version: 1,
             description: String::new(),
             offer_in_tracket: false,
             offer_for_pull_requests: false,

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Plus, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { Switch } from '@/components/Switch'
 import { useRunSelection } from '@/features/runs/useRunSelection'
 import { api, type AfterWhen, type AppError, type Trigger, type TriggerStatus, type WorkflowDraft } from '@/lib/api'
 import { when } from '@/lib/format'
@@ -124,7 +125,11 @@ function TriggerCard({
     <div className="flex flex-col gap-3 rounded-lg border border-ct-border p-3">
       <div className="flex items-center gap-2">
         <span className="font-semibold">{kind === 'schedule' ? 'On a schedule' : kind === 'after' ? 'After another workflow' : 'Webhook'}</span>
-        <button type="button" className="ct-btn ml-auto size-8 p-0" aria-label={`Remove trigger ${index + 1}`} title="Remove" onClick={onRemove}>
+        {trigger.off && <span className="text-xs text-ct-text-3">Off: starts nothing</span>}
+        <span className="ml-auto">
+          <Switch label={`Trigger ${index + 1} on`} checked={!trigger.off} onChange={(on) => set({ off: !on })} />
+        </span>
+        <button type="button" className="ct-btn size-8 p-0" aria-label={`Remove trigger ${index + 1}`} title="Remove" onClick={onRemove}>
           <X className="size-4" />
         </button>
       </div>
@@ -202,7 +207,7 @@ function TriggerCard({
       {kind === 'webhook' && (
         <div className="flex flex-col gap-1.5 text-xs text-ct-text-3">
           <span>
-            Another tool on this computer starts it with a POST, with the API token (Integrations) as a bearer token. The body is
+            Another tool on this computer starts it with a POST, with the API token (Connect) as a bearer token. The body is
             optional: <code className="ct-mono">{'{"request": "…"}'}</code>.
           </span>
           <code className="rounded-md bg-ct-subtle px-2 py-1 break-all ct-mono text-ct-text">

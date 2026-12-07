@@ -27,7 +27,7 @@ export function UpdateNotice() {
   if (!visible) return null
 
   return (
-    <div role="status" className="flex flex-wrap items-center gap-3 border-b border-ct-border bg-ct-surface px-5 py-2 text-[13px]">
+    <div role="status" className="pop flex flex-wrap items-center gap-3 rounded-[16px] bg-[var(--panel)] px-5 py-2.5 text-[13px]">
       {status.kind === 'available' && (
         <>
           <span>

@@ -1,4 +1,4 @@
-//! Runs on a GitHub pull request (Difflet): what they keep, how they are found, what their agents get.
+//! Runs on a GitHub pull request (LeafDiff): what they keep, how they are found, what their agents get.
 
 use super::*;
 
@@ -41,7 +41,7 @@ fn start(w: &World, workflow: &str, ticket: Option<TicketRef>, pull_request: Opt
         ticket,
         pull_request,
         folder: w.folder.clone(),
-        started_by: "Difflet: Luc".into(),
+        started_by: "LeafDiff: Luc".into(),
         request: None,
     })
 }
@@ -74,7 +74,7 @@ fn its_agents_read_the_pull_request_and_load_only_the_users_settings() {
     assert_eq!(spec.allow_bash, ["git diff *", "git log *"]);
 }
 
-/// What Difflet's Fix starts: a workflow that runs what it is asked, on a pull request.
+/// What LeafDiff's Fix starts: a workflow that runs what it is asked, on a pull request.
 #[test]
 fn a_fix_on_a_pull_request_is_a_run_with_a_request_asked_before_every_change() {
     let w = world();
@@ -91,6 +91,7 @@ fn a_fix_on_a_pull_request_is_a_run_with_a_request_asked_before_every_change() {
             ticket: None,
             pull_request: Some(pr()),
             folder: w.folder.clone(),
+            // As a LeafDiff from before its rename says it: who started a run is kept as sent
             started_by: "Difflet: Luc".into(),
             request: request.map(str::to_string),
         })
@@ -98,6 +99,7 @@ fn a_fix_on_a_pull_request_is_a_run_with_a_request_asked_before_every_change() {
     assert!(fix(None).unwrap_err().message.contains("say what you want done"));
     let run = fix(Some("Fix this review finding.\n\nThe tag is not pinned")).unwrap();
     assert_eq!(run.request.as_deref(), Some("Fix this review finding.\n\nThe tag is not pinned"));
+    assert_eq!(run.started_by, "Difflet: Luc");
     let (job, prompt) = w.last_start();
     assert!(prompt.starts_with("GitHub pull request acme/shop#412"), "{prompt}");
     assert!(prompt.contains("## What was asked\n\nFix this review finding."), "{prompt}");
@@ -155,4 +157,24 @@ fn on_a_pull_request_an_agent_set_to_never_asks_before_writes() {
     start(&w, "review-pr", None, Some(pr())).unwrap();
     let (job, _) = w.last_start();
     assert_eq!(w.spec_of(&job).ask, crate::agent::AskPolicy::BeforeWrites);
+}
+
+#[test]
+fn always_allow_is_never_remembered_on_a_pull_request() {
+    let w = world();
+    with_review(&w);
+    start(&w, "review-pr", None, Some(pr())).unwrap();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "tool.ask", "askId": "a1", "jobId": job, "toolName": "Bash", "input": {"command": "ls"}}));
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    assert!(w.engine.decide_with(&id, true, None, "Luc", true).unwrap().is_none());
+    assert!(w.engine.approval_rules().unwrap().is_empty());
+    w.host(json!({"type": "tool.ask", "askId": "a2", "jobId": job, "toolName": "Bash", "input": {"command": "ls"}}));
+    assert_eq!(w.engine.pending_approvals().unwrap().len(), 1, "it asks again");
+}
+
+/// A review of a pull request is running (its first job is the last one started).
+pub(super) fn start_review(w: &World) {
+    with_review(w);
+    start(w, "review-pr", None, Some(pr())).unwrap();
 }

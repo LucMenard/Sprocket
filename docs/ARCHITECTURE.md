@@ -363,8 +363,13 @@ so a hand edit in between belongs to neither side. The app shows the numbers and
 | `GET /v1/workflows?offered=true` | Name, description, id | The Agents button menu "Run with Sprocket" |
 | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy}` → run | Starting a run |
 | `GET /v1/runs?ticket=SIS-244` | Runs for a ticket, latest first, with stages, jobs, agent states and pending approvals | The Agents section on the ticket |
-| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | Difflet (see below) |
-| `POST /v1/approvals/{id}` | `{decision: approve or reject, reason}` | Approve / Reject on the ticket |
+| `GET /v1/runs?pr=owner%2Fname%23412`, `GET /v1/workflows?for=pr` | A pull request's runs; the workflows offered on pull requests | LeafDiff (see below) |
+| `POST /v1/approvals/{id}` | `{decision: approve or reject, reason, by, scope?: once or always, undoSeconds?: 1 to 30}`. With `undoSeconds` the decision is held that long, the approval still pending and shown with `held: {decision, by, until}`, then applied by Sprocket; nothing reaches the agent or the run before. A direct decision on a held approval is a 409; `always` is remembered only when the hold is applied. `always` on an approved tool ask also stores a rule for that step of that workflow (Bash: the command's first two words and `*`, never a chained command; other tools: exactly that input). Nothing is remembered on a pull request. Answers `{ok, rule}` | Approve / Reject on the ticket; Allow once / Always in LeafDiff |
+| `POST /v1/approvals/{id}/undo?by=` | Takes back a held decision; 409 once it was applied or when nothing was held. A hold does not survive closing Sprocket: the approval asks again | Undo in the toast after Allow / Deny |
+| `GET /v1/approvals` | Every pending approval of every run, oldest first, each with its run, workflow, step and ticket or pull request | LeafDiff's Requests screen, the count in Tracket and LeafDiff |
+| `GET /v1/events` | Server-sent events, so an app need not poll: `snapshot` first (pending approvals and every run's state), then `approval.created`, `approval.changed` (held for undo, or taken back), `job.said` (`{jobId, runId}`, no text: an agent's conversation has something new; throttled to one a second, and sent once more when the agent stops), `approval.decided` (`state`: approved, rejected or expired) and `run.changed`. Each connection is sent the difference since its last picture, so a slow reader sees the latest state, never a stale one. Same bearer token, so read it from the app's own side, not a browser's EventSource | LeafDiff and Tracket: the Requests badge, the ticket's approvals |
+| `GET /v1/approval-rules`, `DELETE /v1/approval-rules/{id}` | What "always" remembered; remove one so it asks again | Review and revoke |
+| `POST /v1/jobs/{id}/say` `{text, by?}`, `GET /v1/jobs/{id}/transcript?after=` | Talk to a step's agent and read the conversation (ADR 0004). `say` is `talk::say` with `by` in the activity log; refused on a pull request's run. The transcript keeps what the agent said, one line per tool and what the person wrote, numbers it, and joins the step's chats | Tracket's "Talk to" |
 | `POST /v1/runs/{id}/cancel`, `POST /v1/jobs/{id}/retry` | Stop a run, retry a failed job | Run actions |
 
 - **Worktree.** `folder` is the worktree Tracket already makes with Start working (`create_worktree`). Tracket keeps
@@ -431,9 +436,9 @@ All of it is opt-in. Nothing shows until you fill in Settings › Sprocket.
 **Later PRs:** the sidebar's Agents tab with its dot, the "Hand to agents" drag band, notifications, and a default
 workflow per project.
 
-## Difflet
+## LeafDiff
 
-Difflet, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
+LeafDiff, a second companion app, reviews GitHub pull requests with Sprocket's agents. Its design is in
 [`../pr-reviewer/docs/ARCHITECTURE.md`](../../pr-reviewer/docs/ARCHITECTURE.md). Sprocket's part comes in three steps:
 
 - **S1, done:** a run's subject is a ticket, a pull request (`pullRequest: {repo, number, title, url, headSha,
@@ -457,11 +462,11 @@ Difflet, a second companion app, reviews GitHub pull requests with Sprocket's ag
   read-only, reads only inside the folder (`folderOnly`, `agent-host/src/paths.ts`), user settings only, no MCP server
   started, no board, limits. A fork that reports the job's own session id is stopped. Not yet checked against a real
   session: whether a resumed turn's cost is its own or the session's total (the engine adds them up). Protocol 9 (8 is "Talk with a step's agent").
-- **Fix, done:** no new call. A workflow with both `offerForPullRequests` and `forRequests` is what Difflet's Fix
+- **Fix, done:** no new call. A workflow with both `offerForPullRequests` and `forRequests` is what LeafDiff's Fix
   starts (`POST /v1/runs` with `pullRequest` and `request`), and it tells such a run from a review by its `request`.
   `GET /v1/workflows?offered=true` leaves it out (`Workflow::offered_in_tracket`), as Tracket takes the first
   workflow that runs requests for its "Ask an agent". The *Fix on a pull request* example ships with it: its agent
-  changes files only, and Difflet commits and pushes.
+  changes files only, and LeafDiff commits and pushes.
 
 **Git hooks.** Git runs hooks even for commands that only read: `git status` and a plain `git diff` rewrite a stale
 index, which fires `post-index-change`. Where the user's clone sets `core.hooksPath` to a folder of the repository

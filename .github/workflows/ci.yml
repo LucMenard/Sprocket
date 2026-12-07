@@ -38,6 +38,7 @@ jobs:
       - run: npm ci --prefix agent-host
 
       - run: npm run lint
+      - run: npm test
 
       # Builds the frontend into dist/, which the Rust side embeds
       - run: npm run build

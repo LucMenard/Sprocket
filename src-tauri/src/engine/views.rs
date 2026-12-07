@@ -81,7 +81,8 @@ pub struct McpServers {
     pub servers: Vec<McpServerView>,
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalView {
     pub id: String,
@@ -92,6 +93,18 @@ pub struct ApprovalView {
     pub tool_name: Option<String>,
     pub input: Option<Value>,
     pub created_at: String,
+    /// Decided, and applied when `until` has passed unless someone undoes it
+    pub held: Option<Held>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    /// `approve` or `reject`
+    pub decision: String,
+    pub by: String,
+    pub until: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -103,7 +116,7 @@ pub struct RunView {
     pub number: i64,
     /// None: a run on a pull request, or on a folder alone
     pub ticket: Option<TicketRef>,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<super::PullRequestRef>,
     pub folder: String,
     pub started_by: String,
@@ -203,7 +216,7 @@ fn fill(conn: &Connection, run: &mut RunView) -> Result<()> {
     run.finding_count = super::findings::count(conn, &run.id)?;
 
     let mut approvals = conn.prepare(
-        "SELECT id, kind, job_id, summary, tool_name, input, created_at FROM approvals
+        "SELECT id, kind, job_id, summary, tool_name, input, created_at, hold_decision, hold_by, hold_until FROM approvals
          WHERE run_id = ?1 AND state = 'pending' ORDER BY created_at",
     )?;
     run.approvals = approvals
@@ -217,6 +230,7 @@ fn fill(conn: &Connection, run: &mut RunView) -> Result<()> {
                 tool_name: r.get(4)?,
                 input: input.and_then(|i| serde_json::from_str(&i).ok()),
                 created_at: r.get(6)?,
+                held: super::approvals::held_from(r.get(7)?, r.get(8)?, r.get(9)?),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -285,9 +299,11 @@ pub fn tickets(conn: &Connection) -> Result<Vec<TicketSummary>> {
     Ok(rows)
 }
 
+/// How many finished runs a list shows unless asked for more; runs still going are always in it.
+pub const RUNS_SHOWN: u32 = 100;
+
 /// Which runs to list.
 pub enum RunsOf<'a> {
-    /// The latest 100
     All,
     Ticket(&'a str),
     /// By its key, `owner/name#412`
@@ -300,18 +316,29 @@ impl<'a> From<Option<&'a str>> for RunsOf<'a> {
     }
 }
 
-/// The latest 100 runs, a ticket's or a pull request's, newest first.
+/// The latest runs, a ticket's or a pull request's, newest first: `RUNS_SHOWN` of them.
 pub fn runs(conn: &Connection, of: RunsOf) -> Result<Vec<RunView>> {
+    runs_up_to(conn, of, RUNS_SHOWN)
+}
+
+/// The latest `limit` runs, and with them every run still going (running, waiting or interrupted), however old: one
+/// that waits on someone never drops off the list. Newest first.
+pub fn runs_up_to(conn: &Connection, of: RunsOf, limit: u32) -> Result<Vec<RunView>> {
     let (filter, value) = match of {
-        RunsOf::All => ("1", None),
-        RunsOf::Ticket(key) => ("ticket_key = ?1", Some(key)),
-        RunsOf::PullRequest(key) => ("pr_key = ?1", Some(key)),
+        RunsOf::All => ("1", ""),
+        RunsOf::Ticket(key) => ("ticket_key = ?2", key),
+        RunsOf::PullRequest(key) => ("pr_key = ?2", key),
     };
-    let sql = format!("SELECT {RUN_COLUMNS} FROM runs WHERE {filter} ORDER BY started_at DESC LIMIT 100");
+    let sql = format!(
+        "SELECT {RUN_COLUMNS} FROM runs WHERE {filter} AND (state IN ('running', 'waiting', 'interrupted')
+           OR rowid IN (SELECT rowid FROM runs WHERE {filter} ORDER BY started_at DESC LIMIT ?1))
+         ORDER BY started_at DESC"
+    );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = match value {
-        Some(v) => stmt.query_map(params![v], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>(),
-        None => stmt.query_map([], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>(),
+    let rows = if value.is_empty() {
+        stmt.query_map(params![limit], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>()
+    } else {
+        stmt.query_map(params![limit, value], run_from_row)?.collect::<rusqlite::Result<Vec<_>>>()
     };
     let mut runs: Vec<RunView> = rows?;
     for run in &mut runs {

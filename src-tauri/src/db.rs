@@ -149,7 +149,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (workflow_id, key)
     );
     "#,
-    // 11: a GitHub pull request as what a run works on (Difflet): its key (`owner/name#412`) to find its runs,
+    // 11: a GitHub pull request as what a run works on (LeafDiff): its key (`owner/name#412`) to find its runs,
     // and the whole of it as JSON
     r#"
     ALTER TABLE runs ADD COLUMN pr_key TEXT;
@@ -176,7 +176,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX findings_by_run ON findings (run_id, id);
     CREATE INDEX findings_by_job ON findings (job_id);
     "#,
-    // 13: questions, a quick read-only exchange with an agent outside any run (Difflet's "Explain"), and their
+    // 13: questions, a quick read-only exchange with an agent outside any run (LeafDiff's "Explain"), and their
     // turns: the first question and each follow-up, with its answer
     r#"
     CREATE TABLE questions (
@@ -234,6 +234,29 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE agent_proposals ADD COLUMN applied TEXT;
     ALTER TABLE agent_proposals ADD COLUMN restored_by TEXT;
     ALTER TABLE agent_proposals ADD COLUMN restored_at TEXT;
+    "#,
+    // 16: "always allow". What a person allowed for good on a tool ask, per step of a workflow; it can be listed
+    // and removed
+    r#"
+    CREATE TABLE approval_rules (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        workflow_id TEXT NOT NULL,
+        step_id     TEXT NOT NULL,
+        tool_name   TEXT NOT NULL,
+        pattern     TEXT NOT NULL,
+        created_by  TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        UNIQUE (workflow_id, step_id, tool_name, pattern)
+    );
+    "#,
+    // 17: a decision that can be undone for a few seconds. It is held on the approval, still pending, and applied
+    // when `hold_until` has passed
+    r#"
+    ALTER TABLE approvals ADD COLUMN hold_decision TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_reason TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_by TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_always INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE approvals ADD COLUMN hold_until TEXT;
     "#,
 ];
 

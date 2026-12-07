@@ -1,6 +1,6 @@
-//! A pull request as what a run works on, instead of a Jira ticket: Difflet starts its reviews so. It lives on github.com,
+//! A pull request as what a run works on, instead of a Jira ticket: LeafDiff starts its reviews so. It lives on github.com,
 //! a GitHub Enterprise host or a GitLab (where it is a merge request). The run's folder is a checkout of the pull
-//! request's head, made by Difflet: someone else's code, so its agents load the user's settings only
+//! request's head, made by LeafDiff: someone else's code, so its agents load the user's settings only
 //! (`AgentSpec::user_settings_only`).
 
 use serde::{Deserialize, Serialize};

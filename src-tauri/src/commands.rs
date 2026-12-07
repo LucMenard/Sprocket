@@ -57,8 +57,8 @@ pub fn open_data_dir(app: tauri::AppHandle, ctx: State<'_, Arc<Ctx>>) -> Result<
 }
 
 #[tauri::command]
-pub async fn list_runs(ctx: State<'_, Arc<Ctx>>, ticket: Option<String>) -> Result<Vec<RunView>> {
-    ctx.engine.runs(ticket.as_deref())
+pub async fn list_runs(ctx: State<'_, Arc<Ctx>>, ticket: Option<String>, limit: Option<u32>) -> Result<Vec<RunView>> {
+    ctx.engine.runs_up_to(ticket.as_deref(), limit.unwrap_or(crate::engine::RUNS_SHOWN).clamp(1, 10_000))
 }
 
 /// A run's findings: lists of runs carry only how many there are.
@@ -87,6 +87,12 @@ pub async fn post_note(ctx: State<'_, Arc<Ctx>>, run_id: String, body: String, t
 #[tauri::command]
 pub async fn cancel_run(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
     ctx.engine.cancel_run(&id, "Sprocket")
+}
+
+/// Stops one agent while it works; the rest of the run goes on.
+#[tauri::command]
+pub async fn stop_job(ctx: State<'_, Arc<Ctx>>, id: String) -> Result<()> {
+    ctx.engine.stop_job(&id, "you")
 }
 
 /// A message from you to a step's agent, while it works or after.
@@ -218,6 +224,12 @@ pub async fn save_workflow(ctx: State<'_, Arc<Ctx>>, id: String, draft: Workflow
     catalog::save_workflow(&dirs(&ctx), &id, draft)
 }
 
+/// Turns one trigger of a workflow on or off (Connect)
+#[tauri::command]
+pub async fn set_trigger_on(ctx: State<'_, Arc<Ctx>>, workflow: String, index: usize, on: bool) -> Result<workflow::Workflow> {
+    catalog::set_trigger_on(&dirs(&ctx), &workflow, index, on)
+}
+
 #[tauri::command]
 pub async fn create_workflow(ctx: State<'_, Arc<Ctx>>, name: String) -> Result<workflow::Workflow> {
     catalog::create_workflow(&dirs(&ctx), &name)
@@ -278,4 +290,36 @@ pub fn schedule_preview(expression: String) -> Result<Vec<String>> {
 pub fn stop_agents_for_update(ctx: State<'_, Arc<Ctx>>) {
     log::info!("Stopping the agents to install an update");
     ctx.host.shutdown();
+}
+
+/// The settings the core acts on (Settings › General, Notifications, Agents, Local API)
+#[tauri::command]
+pub fn get_settings(ctx: State<'_, Arc<Ctx>>) -> crate::settings::Settings {
+    ctx.settings.get()
+}
+
+#[tauri::command]
+pub fn set_settings(ctx: State<'_, Arc<Ctx>>, settings: crate::settings::Settings) -> Result<crate::settings::Settings> {
+    let saved = ctx.settings.set(settings)?;
+    ctx.engine.set_run_budget(saved.run_budget_usd);
+    Ok(saved)
+}
+
+/// Whether Windows starts Sprocket when you sign in
+#[tauri::command]
+pub fn get_autostart(app: tauri::AppHandle) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| AppError::new("internal", e.to_string()))
+}
+
+#[tauri::command]
+pub fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    // A development build would have Windows start the build in target/, not the installed Sprocket
+    if on && cfg!(debug_assertions) {
+        return Err(AppError::new("conflict", "Only the installed Sprocket can start with Windows"));
+    }
+    let launch = app.autolaunch();
+    if on { launch.enable() } else { launch.disable() }.map_err(|e| AppError::new("internal", e.to_string()))?;
+    launch.is_enabled().map_err(|e| AppError::new("internal", e.to_string()))
 }

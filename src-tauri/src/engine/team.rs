@@ -76,7 +76,16 @@ fn start_member(conn: &Connection, run: &RunRow, team_job: &Job, agent: &str, st
     let mut spec = steps::agent_spec(run, agent)?;
     // Members don't ask colleagues: an ask could change files, past the one writer
     spec.colleagues = Vec::new();
-    spec.limits = Some(Limits { max_turns: team.limits.max_turns, budget_usd: team.limits.budget_usd, minutes: team.limits.minutes });
+    // The team's limits, or its agent type's where they are lower
+    let own = spec.limits.unwrap_or(Limits { max_turns: None, budget_usd: None, minutes: None });
+    spec.limits = Some(Limits {
+        max_turns: Some(own.max_turns.map_or(team.limits.max_turns, |m| m.min(team.limits.max_turns))),
+        budget_usd: Some(own.budget_usd.map_or(team.limits.budget_usd, |b| b.min(team.limits.budget_usd))),
+        minutes: Some(own.minutes.map_or(team.limits.minutes, |m| m.min(team.limits.minutes))),
+    });
+    if let Some(left) = steps::budget_left(conn, &run.id, out)? {
+        steps::within_budget(&mut spec, left);
+    }
     spec.read_only = team.writer.as_deref() != Some(agent);
     spec.team = Some(TeamRole { lead: agent == team.lead, members: team.members.clone() });
     let cwd = run.folder.clone();

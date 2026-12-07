@@ -16,11 +16,11 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 }
 
 /** Starts a run by hand, for when Tracket isn't the one starting it (or to try a workflow out). */
-export function StartRunForm({ onStarted, onCancel }: { onStarted: (run: Run) => void; onCancel: () => void }) {
+export function StartRunForm({ onStarted, onCancel, initialWorkflow }: { onStarted: (run: Run) => void; onCancel: () => void; initialWorkflow?: string }) {
   const queryClient = useQueryClient()
   const { data } = useWorkflows()
   const workflows = data?.workflows ?? []
-  const [workflow, setWorkflow] = useState('')
+  const [workflow, setWorkflow] = useState(initialWorkflow ?? '')
   const [key, setKey] = useState('')
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')

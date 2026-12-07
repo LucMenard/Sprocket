@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::db::NOW;
 use crate::error::{AppError, Result};
 use crate::expr;
-use crate::host::protocol::{AgentSpec, BoardAccess, CoreMessage, HostMessage};
+use crate::host::protocol::{AgentSpec, BoardAccess, CoreMessage, HostMessage, Limits};
 use crate::workflow::{as_template, ActionKind, ItemFailure, Step, StepKind, Workflow, MAX_ITEMS};
 
 pub struct Out {
@@ -25,6 +25,24 @@ pub struct Out {
     pub workflows_dir: PathBuf,
     /// Worktrees to make once the change is saved, for launch steps on another ticket
     pub prepare: Vec<Prepare>,
+    /// The most one run may spend (Settings › Agents); none: no such limit
+    pub run_budget: Option<f64>,
+}
+
+/// What the run has left to spend, when runs have a budget: what its jobs cost so far, taken off it. A job still
+/// working counts once it ends, so jobs side by side may go past it.
+pub fn budget_left(conn: &Connection, run_id: &str, out: &Out) -> Result<Option<f64>> {
+    let Some(budget) = out.run_budget else { return Ok(None) };
+    let spent: f64 = conn.query_row("SELECT coalesce(sum(cost_usd), 0) FROM jobs WHERE run_id = ?1", [run_id], |r| r.get(0))?;
+    Ok(Some(budget - spent))
+}
+
+/// The agent's budget: its own, or what the run has left where that is less.
+pub fn within_budget(spec: &mut AgentSpec, left: f64) {
+    let left = left.max(0.01);
+    let mut limits = spec.limits.unwrap_or(Limits { max_turns: None, budget_usd: None, minutes: None });
+    limits.budget_usd = Some(limits.budget_usd.map_or(left, |b| b.min(left)));
+    spec.limits = Some(limits);
 }
 
 pub struct RunRow {
@@ -36,7 +54,7 @@ pub struct RunRow {
     pub ticket_key: String,
     pub ticket_title: String,
     pub ticket_url: String,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<super::PullRequestRef>,
     /// Set on a run on a pull request, even when its stored JSON can't be read any more: agents then still work as
     /// on someone else's code
@@ -380,7 +398,8 @@ pub fn agent_spec(run: &RunRow, agent_id: &str) -> Result<AgentSpec> {
         instructions: a.instructions.clone(),
         board,
         colleagues,
-        limits: None,
+        // Its agent type's own stop rules; none set: Claude Code's
+        limits: (!a.limits.is_none()).then_some(Limits { max_turns: a.limits.max_turns, budget_usd: a.limits.budget_usd, minutes: a.limits.minutes }),
         read_only: false,
         team: None,
         allow_bash: a.allow_bash.clone(),
@@ -527,6 +546,13 @@ fn start_step(conn: &Connection, run: &RunRow, step: &Step, scope: &str, feedbac
     }
     let mut agent = agent_spec(run, step.agent.as_deref().unwrap_or_default())?;
     agent.findings = step.findings;
+    if let Some(left) = budget_left(conn, &run.id, out)? {
+        if left <= 0.0 {
+            let budget = out.run_budget.unwrap_or_default();
+            return fail_job(conn, &run.id, &job_id, &format!("The run used its budget of ${budget:.2} (Settings › Agents)"));
+        }
+        within_budget(&mut agent, left);
+    }
     let cwd = run.folder.clone();
     let output_schema = step.output_schema();
     activity(conn, &run.id, Some(&job_id), if session.is_some() { "job.resumed" } else { "job.started" }, &name)?;
@@ -792,7 +818,7 @@ pub struct NewRun<'a> {
     pub ticket_key: &'a str,
     pub ticket_title: &'a str,
     pub ticket_url: &'a str,
-    /// What a run started by Difflet works on, instead of a ticket
+    /// What a run started by LeafDiff works on, instead of a ticket
     pub pull_request: Option<&'a super::PullRequestRef>,
     /// Already resolved (see `worktree_folder`)
     pub folder: &'a str,
@@ -1181,6 +1207,24 @@ pub fn cancel(conn: &Connection, run_id: &str, by: &str, out: &mut Out) -> Resul
     to_parent(conn, run_id, out)
 }
 
+/// Stops one agent of a run, whoever else works: its job is interrupted, as if Sprocket had closed under it, so
+/// neither its step's retries nor its "on failure" apply, and Retry resumes its session. The run goes on while other
+/// jobs work, then shows as interrupted. A talk after a step only ends; its run never waited for it.
+pub fn stop_job(conn: &Connection, job: &Job, by: &str, out: &mut Out) -> Result<()> {
+    out.messages.push(CoreMessage::JobStop { job_id: job.id.clone() });
+    super::colleagues::stop_asks_of(conn, &job.id, out)?;
+    expire_approvals(conn, &job.run_id, Some(&job.id), false)?;
+    let why = format!("Stopped by {by}");
+    if job.kind == "chat" {
+        end_job(conn, &job.id, Ended { error: Some(&why), ..Ended::new("stopped") })?;
+        activity(conn, &job.run_id, Some(&job.id), "talk.failed", &why)?;
+        return refresh_waiting(conn, &job.run_id);
+    }
+    end_job(conn, &job.id, Ended { error: Some(&why), ..Ended::new("interrupted") })?;
+    activity(conn, &job.run_id, Some(&job.id), "job.interrupted", &format!("{}: {why}", label(&job.step_id, &job.scope)))?;
+    drive(conn, &job.run_id, out)
+}
+
 // ---- Going back ----
 
 /// The jobs of these steps, in `scope` and the loop items under it, no longer count.
@@ -1297,6 +1341,14 @@ pub fn on_host_message(conn: &Connection, message: HostMessage, out: &mut Out) -
         HostMessage::ToolAsk { ask_id, job_id, tool_name, input } => {
             let Some(j) = job(conn, &job_id)? else { return Ok(()) };
             if !is_active(&j.state) {
+                return Ok(());
+            }
+            // Allowed always by someone, for this step of this workflow: answered without asking again
+            // Never on a pull request: there nothing but reading runs without asking, whatever a rule says
+            let (workflow_id, pr_key) = conn.query_row("SELECT workflow_id, pr_key FROM runs WHERE id = ?1", [&j.run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+            if pr_key.is_none() && super::approvals::allows(conn, &workflow_id, j.step_id.trim_end_matches("~you"), &tool_name, &input)? {
+                out.messages.push(CoreMessage::ToolAnswer { ask_id, behavior: crate::host::protocol::Behavior::Allow, message: None });
+                activity(conn, &j.run_id, Some(&job_id), "tool.auto", &tool_name)?;
                 return Ok(());
             }
             conn.execute(

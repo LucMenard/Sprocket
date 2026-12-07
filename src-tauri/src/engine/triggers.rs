@@ -196,7 +196,7 @@ pub fn after_ended(conn: &Connection, run: &RunRow, state: &str, out: &mut Out) 
         .workflows
         .into_iter()
         .flat_map(|wf| {
-            let triggers: Vec<Trigger> = wf.triggers.iter().filter(|t| t.after.as_deref() == Some(run.wf.id.as_str())).cloned().collect();
+            let triggers: Vec<Trigger> = wf.triggers.iter().filter(|t| !t.off && t.after.as_deref() == Some(run.wf.id.as_str())).cloned().collect();
             triggers.into_iter().map(move |t| (wf.clone(), t))
         })
         .filter(|(_, t)| when_matches(t.when.unwrap_or_default(), state))

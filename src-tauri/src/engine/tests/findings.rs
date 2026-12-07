@@ -25,7 +25,7 @@ fn review(w: &World) -> (RunView, String, String) {
             ticket: None,
             pull_request: Some(pr()),
             folder: w.folder.clone(),
-            started_by: "Difflet: Luc".into(),
+            started_by: "LeafDiff: Luc".into(),
             request: None,
         })
         .unwrap();

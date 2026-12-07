@@ -5,8 +5,11 @@ mod commands;
 mod db;
 mod engine;
 mod error;
+mod events;
 mod expr;
 mod host;
+mod notify;
+mod settings;
 mod token;
 mod tray;
 mod workflow;
@@ -27,8 +30,12 @@ pub struct Ctx {
     pub token: String,
     pub data_dir: PathBuf,
     pub workflows_dir: PathBuf,
+    /// What the core acts on: closing the window, notifications, a run's budget, which apps the API answers
+    pub settings: Arc<settings::Store>,
     /// To bring the window up on a run Tracket asks to see
     pub app: AppHandle,
+    /// Told on every change to a run or an approval; the event stream wakes on it
+    pub events: tokio::sync::broadcast::Sender<()>,
     /// Where the local API listens, or why it doesn't; None while it starts
     api: Mutex<Option<Result<String, String>>>,
     /// The latest calls to the local API, newest first, so Integrations can show Tracket is connected
@@ -46,6 +53,9 @@ pub struct ApiCall {
 }
 
 const CALLS_KEPT: usize = 20;
+
+/// The argument Windows starts Sprocket with when it starts with Windows
+const IN_TRAY: &str = "--in-tray";
 
 impl Ctx {
     pub fn api(&self) -> Option<Result<String, String>> {
@@ -67,10 +77,12 @@ impl Ctx {
     }
 }
 
-/// The engine's effects: jobs go to the agent host, and the UI hears that runs changed.
+/// The engine's effects: jobs go to the agent host, and the UI and the notifications hear that runs changed.
 struct LiveSink {
     host: Arc<host::Host>,
     app: AppHandle,
+    events: tokio::sync::broadcast::Sender<()>,
+    notify: std::sync::mpsc::Sender<()>,
 }
 
 impl engine::Sink for LiveSink {
@@ -82,6 +94,12 @@ impl engine::Sink for LiveSink {
     }
     fn changed(&self) {
         let _ = self.app.emit("runs-changed", ());
+        let _ = self.notify.send(());
+        // Nobody listening is no error
+        let _ = self.events.send(());
+    }
+    fn said(&self) {
+        let _ = self.events.send(());
     }
 }
 
@@ -94,8 +112,12 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let host = host::Host::new();
     let workflows_dir = data_dir.join("workflows");
-    let sink = LiveSink { host: host.clone(), app: app.handle().clone() };
+    let settings = Arc::new(settings::Store::load(&data_dir));
+    let (events, _) = tokio::sync::broadcast::channel(16);
+    let (notify, changed) = std::sync::mpsc::channel();
+    let sink = LiveSink { host: host.clone(), app: app.handle().clone(), events: events.clone(), notify };
     let engine = Arc::new(engine::Engine::new(db, Box::new(sink), workflows_dir.clone()));
+    engine.set_run_budget(settings.get().run_budget_usd);
     // Nothing runs yet: whatever was running when the app last stopped is Interrupted
     engine.recover().map_err(|e| e.message)?;
     let handler = engine.clone();
@@ -107,7 +129,9 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         token,
         workflows_dir,
         data_dir,
+        settings: settings.clone(),
         app: app.handle().clone(),
+        events,
         api: Mutex::new(None),
         calls: Mutex::new(VecDeque::new()),
     });
@@ -116,6 +140,8 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(ctx.clone());
 
     schedule(ctx.engine.clone());
+    apply_held_decisions(ctx.engine.clone());
+    notify::watch(app.handle().clone(), ctx.engine.clone(), settings, changed);
     api::serve(ctx);
     let launch = host::find_claude()
         .ok_or_else(|| "Claude Code isn't installed: no claude.exe in ~/.local/bin or on the PATH".to_string())
@@ -130,8 +156,23 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     host.supervise(launch);
 
     tray::create(app)?;
+    // Started with Windows: it waits in the tray, the window comes when asked for
+    if std::env::args().any(|a| a == IN_TRAY) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+    }
     open_view_from_env(app);
     Ok(())
+}
+
+/// Applies a decision held for undo once its few seconds are up. It looks every second; most of the time nothing is
+/// held and the look is one indexed query.
+fn apply_held_decisions(engine: Arc<engine::Engine>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.apply_due_decisions()));
+    });
 }
 
 /// Looks at the workflows' schedules every 15 seconds, for as long as the app runs.
@@ -193,6 +234,9 @@ pub fn run() {
         // New versions from GitHub releases, checked against the public key in tauri.conf.json
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
+        // Settings › General › Start with Windows: Windows keeps it, in the Run key, and starts it in the tray
+        .plugin(tauri_plugin_autostart::Builder::new().arg(IN_TRAY).build())
         .plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())
         .invoke_handler(tauri::generate_handler![
             commands::app_status,
@@ -206,6 +250,8 @@ pub fn run() {
             commands::cancel_run,
             commands::post_note,
             commands::retry_job,
+            commands::stop_job,
+            commands::set_trigger_on,
             commands::say_to_job,
             commands::job_messages,
             commands::activity,
@@ -231,13 +277,22 @@ pub fn run() {
             commands::run_now,
             commands::trigger_statuses,
             commands::schedule_preview,
+            commands::get_settings,
+            commands::set_settings,
+            commands::get_autostart,
+            commands::set_autostart,
         ])
         .setup(|app| start(app))
         .on_window_event(|window, event| {
-            // Closing the window keeps the app, and its runs, in the tray
+            // Closing the window keeps the app, and its runs, in the tray; or quits, when Settings says so
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                if app.try_state::<Arc<Ctx>>().is_none_or(|ctx| ctx.settings.get().keep_running) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    app.exit(0);
+                }
             }
         })
         .build(tauri::generate_context!())
