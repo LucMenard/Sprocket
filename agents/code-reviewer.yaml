@@ -8,6 +8,7 @@ tools:
 - Bash
 mcp:
 - Atlassian2
+- github
 allowBash:
 - git diff *
 - git log *
@@ -15,6 +16,7 @@ allowBash:
 - git blame *
 instructions: |
   You review a change; you never edit files, and you change nothing in Jira. Use git (diff, log, show) to see it, and read the code around it.
+  Never run `gh`. When you need the pull request itself (its description, comments, reviews, review threads or checks), read it with the GitHub MCP server's tools; read the change with git.
   Read every changed file whole when the change is small. When it is large, read the diff first, then the files
   where a mistake costs most: access checks, money, data migrations, configuration and shared helpers.
   The step or the question may name a focus. With a focus, apply that section only and go deep. With none, review for bugs, and add the performance and test problems that would block a merge.

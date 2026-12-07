@@ -142,15 +142,16 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     schedule(ctx.engine.clone());
     apply_held_decisions(ctx.engine.clone());
     notify::watch(app.handle().clone(), ctx.engine.clone(), settings, changed);
+    let data_dir = ctx.data_dir.clone();
     api::serve(ctx);
     let launch = host::find_claude()
         .ok_or_else(|| "Claude Code isn't installed: no claude.exe in ~/.local/bin or on the PATH".to_string())
         .and_then(|claude| {
             // A debug build runs the host from the repository; an installed one, the exe shipped beside it
             if cfg!(debug_assertions) {
-                host::dev_launch(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."), &claude)
+                host::dev_launch(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."), &claude, Some(&data_dir))
             } else {
-                host::bundled_launch(&claude)
+                host::bundled_launch(&claude, Some(&data_dir))
             }
         });
     host.supervise(launch);
