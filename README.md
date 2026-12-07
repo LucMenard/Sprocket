@@ -126,8 +126,14 @@ Windows only for now.
   | `POST /v1/runs/{id}/notes` | `{body, to?, by}`: a person's note on the run's board; 201 with the note |
   | `POST /v1/runs` | `{workflow, ticket: {key, title, url}, folder, startedBy, request?}`; 201 with the run, 409 at the workflow's limit. A workflow with `forRequests` needs `request`, which its steps read as `{{ request }}`. `folder` must be the top of a git working tree on this computer (it is resolved, and kept resolved). Instead of `ticket`, `pullRequest: {repo, number, title, url, headSha, baseRef}` runs a workflow offered for pull requests on a checkout of one (see below) |
   | `POST /v1/runs/{id}/show` | Brings Sprocket's window up on the run |
-  | `POST /v1/approvals/{id}` | `{decision: "approve" or "reject", reason?, by?}`; 409 if already decided |
+  | `POST /v1/approvals/{id}` | `{decision: "approve" or "reject", reason?, by?, scope?: "once" or "always", undoSeconds?: 1 to 30}`; 409 if already decided. With `undoSeconds` the decision is held that long (shown as `held` on the approval) and applied afterwards unless undone. `always` on an approved tool ask remembers it as a rule for that agent step (a Bash command by its first two words, never a chained one); on a pull request nothing is remembered. Answers `{ok, rule}` |
+  | `POST /v1/approvals/{id}/undo?by=` | Takes back a decision still held; 409 once applied |
+  | `GET /v1/approvals` | Every pending approval of every run, oldest first, with its run, workflow, step and ticket or pull request |
+  | `GET /v1/events` | Server-sent events: a `snapshot` (pending approvals, every run's state), then `approval.created`, `approval.changed`, `approval.decided`, `run.changed` and `job.said` (an agent's conversation has something new: ask for the transcript after your last `seq`; at most once a second per connection) as they happen. Needs the bearer header, so not a browser's EventSource |
+  | `GET /v1/approval-rules`, `DELETE /v1/approval-rules/{id}` | The rules "always" remembered; delete one and it asks again |
   | `POST /v1/runs/{id}/cancel?by=` | Stops the agents and expires the approvals; closes a failed run |
+  | `POST /v1/jobs/{id}/say` | `{text, by?}`: a message to a step's agent. While it works the agent reads it at its next turn; once the step is over it resumes the session as a chat of its own, without moving the run. 400 on a pull request's run (ask a question instead), 409 when the agent host is down or the step never started |
+  | `GET /v1/jobs/{id}/transcript?after=` | The step's conversation, chats included: `{jobId, runId, lines: [{seq, at, role: agent, tool or you, text}], working: working, waiting or idle}`. `after` is the last `seq` the caller has |
   | `POST /v1/jobs/{id}/retry` | A failed or interrupted step again (resumes the session if there is one) |
 
 - **Pull requests.** A workflow with `offerForPullRequests: true` (Offer it on pull requests, on its Start node) can

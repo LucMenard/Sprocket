@@ -81,7 +81,8 @@ pub struct McpServers {
     pub servers: Vec<McpServerView>,
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalView {
     pub id: String,
@@ -92,6 +93,18 @@ pub struct ApprovalView {
     pub tool_name: Option<String>,
     pub input: Option<Value>,
     pub created_at: String,
+    /// Decided, and applied when `until` has passed unless someone undoes it
+    pub held: Option<Held>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    /// `approve` or `reject`
+    pub decision: String,
+    pub by: String,
+    pub until: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -203,7 +216,7 @@ fn fill(conn: &Connection, run: &mut RunView) -> Result<()> {
     run.finding_count = super::findings::count(conn, &run.id)?;
 
     let mut approvals = conn.prepare(
-        "SELECT id, kind, job_id, summary, tool_name, input, created_at FROM approvals
+        "SELECT id, kind, job_id, summary, tool_name, input, created_at, hold_decision, hold_by, hold_until FROM approvals
          WHERE run_id = ?1 AND state = 'pending' ORDER BY created_at",
     )?;
     run.approvals = approvals
@@ -217,6 +230,7 @@ fn fill(conn: &Connection, run: &mut RunView) -> Result<()> {
                 tool_name: r.get(4)?,
                 input: input.and_then(|i| serde_json::from_str(&i).ok()),
                 created_at: r.get(6)?,
+                held: super::approvals::held_from(r.get(7)?, r.get(8)?, r.get(9)?),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

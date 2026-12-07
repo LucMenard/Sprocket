@@ -4095,11 +4095,12 @@ dependencies = [
 
 [[package]]
 name = "sprocket"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "axum",
  "chrono",
  "croner",
+ "futures-util",
  "getrandom 0.3.4",
  "keyring",
  "log",
