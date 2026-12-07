@@ -327,7 +327,9 @@ impl Engine {
         }
         self.change(|conn, out| {
             let rule = if always { approvals::remember(conn, approval_id, by)? } else { None };
-            let row: Option<(String, String, Option<String>, Option<String>, bool)> = conn
+            // kind, run, job, the agent's ask, and whether a decision is held
+            type Pending = (String, String, Option<String>, Option<String>, bool);
+            let row: Option<Pending> = conn
                 .query_row(
                     "SELECT kind, run_id, job_id, ask_id, hold_until IS NOT NULL FROM approvals WHERE id = ?1 AND state = 'pending'",
                     [approval_id],

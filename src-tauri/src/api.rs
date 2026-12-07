@@ -274,7 +274,7 @@ async fn events(State(ctx): State<Arc<Ctx>>) -> Response {
             let Ok(mut now) = ctx.engine.picture() else { continue };
             let mut events = crate::events::diff(&seen, &now, |id| ctx.engine.approval_state(id));
             let said = events.iter().any(|(name, _)| *name == "job.said");
-            let may = hold.map_or(true, |until| tokio::time::Instant::now() >= until);
+            let may = hold.is_none_or(|until| tokio::time::Instant::now() >= until);
             if said && !may {
                 // Not yet: what was said stays owed, because `seen` keeps the old counts
                 events.retain(|(name, _)| *name != "job.said");

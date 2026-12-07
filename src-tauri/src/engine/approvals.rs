@@ -215,13 +215,14 @@ fn glob_matches(pattern: &str, command: &str) -> bool {
 pub fn allows(conn: &Connection, workflow_id: &str, step_id: &str, tool_name: &str, input: &Value) -> Result<bool> {
     let mut stmt = conn.prepare("SELECT pattern FROM approval_rules WHERE workflow_id = ?1 AND step_id = ?2 AND tool_name = ?3")?;
     let patterns: Vec<String> = stmt.query_map(params![workflow_id, step_id, tool_name], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let whole = input.to_string();
     Ok(patterns.iter().any(|p| {
         if tool_name == "Bash" {
             let command = input.get("command").and_then(|c| c.as_str()).unwrap_or_default();
             // Never a chained command, whatever its first words say
             !command.contains(['&', ';', '|', '`', '$', '>', '<', '\n']) && glob_matches(p, command)
         } else {
-            *p == input.to_string()
+            *p == whole
         }
     }))
 }

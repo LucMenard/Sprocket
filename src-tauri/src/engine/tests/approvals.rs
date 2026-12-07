@@ -64,7 +64,7 @@ fn a_rule_can_be_listed_and_removed() {
     ask(&w, &job, "ask-1", "ls -la");
     let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
     let rule = w.engine.decide_with(&id, true, None, "Luc", true).unwrap().unwrap();
-    assert_eq!(w.engine.approval_rules().unwrap(), [rule.clone()]);
+    assert_eq!(w.engine.approval_rules().unwrap(), std::slice::from_ref(&rule));
 
     w.engine.remove_approval_rule(rule.id).unwrap();
     ask(&w, &job, "ask-2", "ls -la");
