@@ -235,6 +235,29 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE agent_proposals ADD COLUMN restored_by TEXT;
     ALTER TABLE agent_proposals ADD COLUMN restored_at TEXT;
     "#,
+    // 16: "always allow". What a person allowed for good on a tool ask, per step of a workflow; it can be listed
+    // and removed
+    r#"
+    CREATE TABLE approval_rules (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        workflow_id TEXT NOT NULL,
+        step_id     TEXT NOT NULL,
+        tool_name   TEXT NOT NULL,
+        pattern     TEXT NOT NULL,
+        created_by  TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        UNIQUE (workflow_id, step_id, tool_name, pattern)
+    );
+    "#,
+    // 17: a decision that can be undone for a few seconds. It is held on the approval, still pending, and applied
+    // when `hold_until` has passed
+    r#"
+    ALTER TABLE approvals ADD COLUMN hold_decision TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_reason TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_by TEXT;
+    ALTER TABLE approvals ADD COLUMN hold_always INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE approvals ADD COLUMN hold_until TEXT;
+    "#,
 ];
 
 /// The time as SQLite writes it everywhere: `2026-11-25T09:30:00.123Z`.

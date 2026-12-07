@@ -158,3 +158,23 @@ fn on_a_pull_request_an_agent_set_to_never_asks_before_writes() {
     let (job, _) = w.last_start();
     assert_eq!(w.spec_of(&job).ask, crate::agent::AskPolicy::BeforeWrites);
 }
+
+#[test]
+fn always_allow_is_never_remembered_on_a_pull_request() {
+    let w = world();
+    with_review(&w);
+    start(&w, "review-pr", None, Some(pr())).unwrap();
+    let (job, _) = w.last_start();
+    w.host(json!({"type": "tool.ask", "askId": "a1", "jobId": job, "toolName": "Bash", "input": {"command": "ls"}}));
+    let id = w.engine.pending_approvals().unwrap().remove(0).approval.id;
+    assert!(w.engine.decide_with(&id, true, None, "Luc", true).unwrap().is_none());
+    assert!(w.engine.approval_rules().unwrap().is_empty());
+    w.host(json!({"type": "tool.ask", "askId": "a2", "jobId": job, "toolName": "Bash", "input": {"command": "ls"}}));
+    assert_eq!(w.engine.pending_approvals().unwrap().len(), 1, "it asks again");
+}
+
+/// A review of a pull request is running (its first job is the last one started).
+pub(super) fn start_review(w: &World) {
+    with_review(w);
+    start(w, "review-pr", None, Some(pr())).unwrap();
+}

@@ -206,6 +206,10 @@ struct Decision {
     reason: Option<String>,
     /// Who decided, as Tracket knows them
     by: Option<String>,
+    /// `once` (the default) or `always`: remember an approved tool ask as a rule for that agent
+    scope: Option<String>,
+    /// Hold the decision this many seconds (1 to 30) so it can be undone with `POST /v1/approvals/{id}/undo`
+    undo_seconds: Option<u32>,
 }
 
 async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Json<Decision>) -> Response {
@@ -214,8 +218,91 @@ async fn decide(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(d): Js
         "reject" => false,
         _ => return error(StatusCode::BAD_REQUEST, "`decision` must be approve or reject"),
     };
+    let always = match d.scope.as_deref() {
+        None | Some("once") => false,
+        Some("always") => true,
+        Some(_) => return error(StatusCode::BAD_REQUEST, "`scope` must be once or always"),
+    };
     let by = d.by.unwrap_or_else(|| "Tracket".into());
-    respond(ctx.engine.decide(&id, approve, d.reason, &by).map(|()| json!({ "ok": true })))
+    if let Some(seconds) = d.undo_seconds.filter(|s| *s > 0) {
+        return respond(ctx.engine.hold_decision(&id, approve, d.reason, &by, always, seconds).map(|held| json!({ "ok": true, "held": held })));
+    }
+    respond(ctx.engine.decide_with(&id, approve, d.reason, &by, always).map(|rule| json!({ "ok": true, "rule": rule })))
+}
+
+/// Takes back a decision still held (see `undoSeconds`); 409 once it was applied.
+async fn undo_decision(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Query<By>) -> Response {
+    let by = q.by.unwrap_or_else(|| "Tracket".into());
+    respond(ctx.engine.undo_decision(&id, &by).map(|()| json!({ "ok": true })))
+}
+
+/// Every pending approval of every run, oldest first: one list for a Requests screen or a badge.
+async fn pending_approvals(State(ctx): State<Arc<Ctx>>) -> Response {
+    respond(ctx.engine.pending_approvals().map(|approvals| json!({ "approvals": approvals })))
+}
+
+/// Server-sent events: a `snapshot` first, then what changed (see `events.rs`). It is behind the same bearer token,
+/// so a browser's EventSource (no headers) can't use it; the apps read it from their own side.
+async fn events(State(ctx): State<Arc<Ctx>>) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    use tokio::sync::broadcast::error::RecvError;
+
+    // Listen before looking, so a change between the two is not lost
+    let wake = ctx.events.subscribe();
+    let first = match ctx.engine.picture() {
+        Ok(p) => p,
+        Err(e) => return from_app(e),
+    };
+    let (name, data) = first.snapshot();
+    let hello = Event::default().event(name).data(data.to_string());
+
+    // Agents' messages come by the dozen: `job.said` goes out at most once a second (and the last one, after the
+    // second), while everything else goes at once. `hold` is when the next `job.said` may go.
+    let stream = futures_util::stream::unfold((ctx, wake, first, vec![hello], None::<tokio::time::Instant>), |(ctx, mut wake, mut seen, mut queue, mut hold)| async move {
+        loop {
+            if !queue.is_empty() {
+                let event = queue.remove(0);
+                return Some((Ok::<_, std::convert::Infallible>(event), (ctx, wake, seen, queue, hold)));
+            }
+            let woke = match hold {
+                Some(until) => tokio::time::timeout_at(until, wake.recv()).await.ok(),
+                None => Some(wake.recv().await),
+            };
+            if let Some(Err(RecvError::Closed)) = woke {
+                return None;
+            }
+            let Ok(mut now) = ctx.engine.picture() else { continue };
+            let mut events = crate::events::diff(&seen, &now, |id| ctx.engine.approval_state(id));
+            let said = events.iter().any(|(name, _)| *name == "job.said");
+            let may = hold.is_none_or(|until| tokio::time::Instant::now() >= until);
+            if said && !may {
+                // Not yet: what was said stays owed, because `seen` keeps the old counts
+                events.retain(|(name, _)| *name != "job.said");
+                now.said = seen.said.clone();
+            } else {
+                hold = if said {
+                    Some(tokio::time::Instant::now() + std::time::Duration::from_secs(1))
+                } else if may {
+                    None
+                } else {
+                    hold
+                };
+            }
+            seen = now;
+            for (name, data) in events {
+                queue.push(Event::default().event(name).data(data.to_string()));
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
+}
+
+async fn approval_rules(State(ctx): State<Arc<Ctx>>) -> Response {
+    respond(ctx.engine.approval_rules().map(|rules| json!({ "rules": rules })))
+}
+
+async fn remove_approval_rule(State(ctx): State<Arc<Ctx>>, Path(id): Path<i64>) -> Response {
+    respond(ctx.engine.remove_approval_rule(id).map(|()| json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -257,6 +344,29 @@ async fn stop_job(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q):
     respond(ctx.engine.stop_job(&id, &by).map(|()| json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct Say {
+    text: String,
+    /// Who wrote it, as the app knows them
+    by: Option<String>,
+}
+
+/// A message to the agent of a step (see ADR 0004). 409 when the agent host is down or the step never started.
+async fn say(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Json(s): Json<Say>) -> Response {
+    let by = s.by.unwrap_or_else(|| "Tracket".into());
+    respond(ctx.engine.say_from_app(&id, &s.text, &by).map(|()| json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: Option<i64>,
+}
+
+/// The conversation with a step's agent; `?after=<seq>` for what came since the last line the app has.
+async fn transcript(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>, Query(q): Query<After>) -> Response {
+    respond(ctx.engine.transcript(&id, q.after.unwrap_or(0)))
+}
+
 async fn retry(State(ctx): State<Arc<Ctx>>, Path(id): Path<String>) -> Response {
     respond(ctx.engine.retry_job(&id).map(|()| json!({ "ok": true })))
 }
@@ -278,7 +388,14 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/v1/runs/{id}/findings", get(run_findings))
         .route("/v1/jobs/{id}/retry", post(retry))
         .route("/v1/jobs/{id}/stop", post(stop_job))
+        .route("/v1/jobs/{id}/say", post(say))
+        .route("/v1/jobs/{id}/transcript", get(transcript))
+        .route("/v1/approvals", get(pending_approvals))
+        .route("/v1/events", get(events))
         .route("/v1/approvals/{id}", post(decide))
+        .route("/v1/approvals/{id}/undo", post(undo_decision))
+        .route("/v1/approval-rules", get(approval_rules))
+        .route("/v1/approval-rules/{id}", axum::routing::delete(remove_approval_rule))
         .layer(middleware::from_fn_with_state(ctx.clone(), require_token))
         .with_state(ctx)
 }
