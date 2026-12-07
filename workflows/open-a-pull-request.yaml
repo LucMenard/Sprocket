@@ -1,0 +1,17 @@
+name: Open a pull request
+description: Pushes the ticket's branch as you committed it, opens a draft pull request from the project's template, and links it on the ticket. Changes no file and makes no commit.
+offerInTracket: true
+maxParallelRuns: 3
+steps:
+- id: pr
+  agent: builder
+  instructions: Change no file and make no commit. Push the ticket's branch and open a draft pull request against the main branch from the project's template. If there is uncommitted work, if you are on the main branch or if there is nothing to push, open nothing and say why. Give the PR's URL, and whether you opened it.
+  output: { opened: yes/no, url: text, note: text }
+- id: linked
+  if: steps.pr.output.opened
+  then:
+  - id: link
+    agent: notifier
+    action:
+      do: comment
+      text: "Pull request: {{ steps.pr.output.url }}"

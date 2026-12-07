@@ -7,27 +7,25 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The examples written into a new agents folder: the example workflow's agents first, then a set for development,
-/// review and design.
-const EXAMPLES: [(&str, &str); 15] = [
+/// The examples written into a new agents folder: the example workflow's agents first, then the rest by what they
+/// do. A small set on purpose: a step's instructions say what a planner writes or what a reviewer focuses on.
+const EXAMPLES: [(&str, &str); 12] = [
     ("planner.yaml", include_str!("../../agents/planner.yaml")),
     ("builder.yaml", include_str!("../../agents/builder.yaml")),
     ("notifier.yaml", include_str!("../../agents/notifier.yaml")),
     // Development
     ("fixer.yaml", include_str!("../../agents/fixer.yaml")),
-    ("test-writer.yaml", include_str!("../../agents/test-writer.yaml")),
-    ("test-runner.yaml", include_str!("../../agents/test-runner.yaml")),
-    ("doc-writer.yaml", include_str!("../../agents/doc-writer.yaml")),
     // Review
     ("code-reviewer.yaml", include_str!("../../agents/code-reviewer.yaml")),
     ("security-reviewer.yaml", include_str!("../../agents/security-reviewer.yaml")),
+    ("pr-reviewer.yaml", include_str!("../../agents/pr-reviewer.yaml")),
     ("summarizer.yaml", include_str!("../../agents/summarizer.yaml")),
     // Design
-    ("architect.yaml", include_str!("../../agents/architect.yaml")),
     ("ui-designer.yaml", include_str!("../../agents/ui-designer.yaml")),
     ("researcher.yaml", include_str!("../../agents/researcher.yaml")),
-    ("code-explorer.yaml", include_str!("../../agents/code-explorer.yaml")),
-    ("design-reviewer.yaml", include_str!("../../agents/design-reviewer.yaml")),
+    // Ops: one that only reads (it investigates, and plans a task), one that carries out an approved plan
+    ("ops-investigator.yaml", include_str!("../../agents/ops-investigator.yaml")),
+    ("ops-runner.yaml", include_str!("../../agents/ops-runner.yaml")),
 ];
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]

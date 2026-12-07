@@ -2,17 +2,20 @@ name: Review a pull request
 description: Reviews a GitHub pull request for bugs and security holes, reports each finding on the line it is about, and sums it up. Changes nothing. LeafDiff starts it.
 offerForPullRequests: true
 maxParallelRuns: 3
+colleagues:
+  canAsk: [code-reviewer]
+  maxAsks: 4
 steps:
 - id: review
   branches:
   - - id: code_review
-      agent: code-reviewer
+      agent: pr-reviewer
       findings: true
-      instructions: Review the change of this pull request against its base branch.
+      instructions: Review the change of this pull request against its base branch. Ask the code reviewer for the focuses you need, and tag every finding.
   - - id: security_review
       agent: security-reviewer
       findings: true
-      instructions: Review the change of this pull request against its base branch.
+      instructions: Review the change of this pull request against its base branch. Tag every finding.
 - id: summary
   agent: summarizer
   input: |
