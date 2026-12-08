@@ -138,7 +138,7 @@ fn live_review() {
     let handler = engine.clone();
     host.set_handler(Arc::new(move |event| handler.on_host(event)));
     let claude = crate::host::find_claude().expect("claude.exe");
-    host.clone().supervise(crate::host::dev_launch(&std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."), &claude));
+    host.clone().supervise(crate::host::dev_launch(&std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."), &claude, None));
     let wait = |what: &str, done: &dyn Fn() -> bool, secs: u64| {
         for _ in 0..secs * 2 {
             if done() {

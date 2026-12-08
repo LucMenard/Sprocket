@@ -61,7 +61,9 @@ These come from the mockup, so the code, the UI and this document use the same n
     it waits.
   - **Tool ask**: an agent wants to use a tool and its policy says to ask first. The SDK's `canUseTool` is waiting
     in a live session. It has no time limit (the spike waited 5 minutes), but the ask lasts only as long as the agent
-    host does. When the host stops, the ask expires and the job becomes Interrupted.
+    host does. When the host stops, the ask expires and the job becomes Interrupted. A shell command in a job on
+    a pull request is never a tool ask: Claude Code's auto mode runs it or refuses it, from the rules of
+    `permissions.yaml` in the data folder.
 
 ## Components
 

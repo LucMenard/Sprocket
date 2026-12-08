@@ -233,27 +233,48 @@ pub fn find_claude() -> Option<PathBuf> {
     })
 }
 
-fn host_args(claude: &Path) -> Vec<String> {
-    vec!["--claude".into(), claude.display().to_string(), "--settings".into(), "user,project".into()]
+/// `data`: the data folder, where the host finds the rules for jobs on a pull request (`permissions.yaml`).
+/// None: its own defaults, and it writes nothing.
+fn host_args(claude: &Path, data: Option<&Path>) -> Vec<String> {
+    let mut args: Vec<String> = vec!["--claude".into(), claude.display().to_string(), "--settings".into(), "user,project".into()];
+    if let Some(data) = data {
+        args.extend(["--data".to_string(), data.display().to_string()]);
+    }
+    args
 }
 
 /// In development: `node agent-host/dist/host.cjs`, from the repository.
-pub fn dev_launch(repo: &Path, claude: &Path) -> Result<Launch, String> {
+pub fn dev_launch(repo: &Path, claude: &Path, data: Option<&Path>) -> Result<Launch, String> {
     let script = repo.join("agent-host").join("dist").join("host.cjs");
     if !script.is_file() {
         return Err(format!("{} is missing: run `npm run host:build`", script.display()));
     }
     let mut args = vec![script.display().to_string()];
-    args.extend(host_args(claude));
+    args.extend(host_args(claude, data));
     Ok(Launch { program: PathBuf::from("node"), args })
 }
 
 /// Installed: the agent host exe the installer puts next to the app (`externalBin`, built by `npm run host:sea`).
-pub fn bundled_launch(claude: &Path) -> Result<Launch, String> {
+pub fn bundled_launch(claude: &Path, data: Option<&Path>) -> Result<Launch, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let host = exe.with_file_name("sprocket-agent-host.exe");
     if !host.is_file() {
         return Err(format!("{} is missing: reinstall Sprocket", host.display()));
     }
-    Ok(Launch { program: host, args: host_args(claude) })
+    Ok(Launch { program: host, args: host_args(claude, data) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_host_is_told_the_data_folder_when_there_is_one() {
+        let claude = Path::new("C:/bin/claude.exe");
+        assert_eq!(host_args(claude, None), ["--claude", "C:/bin/claude.exe", "--settings", "user,project"]);
+        assert_eq!(
+            host_args(claude, Some(Path::new("C:/data"))),
+            ["--claude", "C:/bin/claude.exe", "--settings", "user,project", "--data", "C:/data"]
+        );
+    }
 }

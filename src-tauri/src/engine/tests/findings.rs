@@ -66,7 +66,7 @@ fn the_same_finding_from_two_reviewers_is_one_with_both_finders() {
     let findings = w.run(&run.id).findings;
     assert_eq!(findings.len(), 2);
     let tag = &findings[0];
-    assert_eq!((tag.severity, tag.found_by.clone()), (Severity::High, vec!["code-reviewer".to_string(), "security-reviewer".to_string()]));
+    assert_eq!((tag.severity, tag.found_by.clone()), (Severity::High, vec!["pr-reviewer".to_string(), "security-reviewer".to_string()]));
     assert_eq!((tag.file.as_deref(), tag.line, tag.head_sha.as_deref()), (Some("values/golf.yaml"), Some(14), Some(pr().head_sha.as_str())));
     assert_eq!(findings[1].file, None);
     assert_eq!(w.engine.findings(&run.id).unwrap(), findings);

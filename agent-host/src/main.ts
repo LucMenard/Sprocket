@@ -1,5 +1,5 @@
 // Sprocket's agent host. Started by the Rust core:
-//   sprocket-agent-host --claude <path to claude.exe> [--settings user,project]
+//   sprocket-agent-host --claude <path to claude.exe> [--settings user,project] [--data <Sprocket's data folder>]
 // Reads CoreMessage lines on stdin, writes HostMessage lines on stdout, exits when stdin closes.
 import { execFile } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -22,7 +22,7 @@ function parseArgs(argv: string[]): HostConfig {
   if (!claudePath) throw new Error('--claude <path> is required')
   const settings = (value('--settings') ?? 'user,project').split(',').filter(Boolean)
   const valid = settings.filter((s): s is 'user' | 'project' | 'local' => ['user', 'project', 'local'].includes(s))
-  return { claudePath, settingSources: valid }
+  return { claudePath, settingSources: valid, dataDir: value('--data') }
 }
 
 async function claudeVersion(path: string): Promise<string> {

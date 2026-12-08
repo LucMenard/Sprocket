@@ -1,19 +1,56 @@
 name: Build a feature
-description: Design it, get your approval, build it, review it for bugs and security, fix what blocks, then open a PR, link it on the ticket and move the ticket to In Review.
+description: Design it (or take the plan already on the ticket), check the design against the code, get your approval, build it task by task, review it for bugs and security, fix what blocks, then open a PR, link it on the ticket and move the ticket to In Review.
 offerInTracket: true
 maxParallelRuns: 2
 steps:
 - id: design
-  agent: architect
-  instructions: Read the ticket and the code it concerns, then write the design of the feature. Do not change any file.
+  agent: planner
+  instructions: Read the ticket and the code it concerns. If the ticket or the checkout (plan.md, .claude/plan.md, openspec/changes/*/tasks.md) already holds an implementation plan, take it as the design, skip the tasks it marks as done, and say where you found it. Otherwise write the design of the feature. Do not change any file.
+- id: scout
+  branches:
+  - - id: scout_architecture
+      agent: planner
+      input: steps.design.output
+      instructions: Scout the code for this design, and write no plan. Find the architectural constraints this design must follow for the code it touches (layers, module boundaries, dependency injection, how a similar feature is structured). Report only constraints the design breaks or must respect.
+  - - id: scout_conventions
+      agent: planner
+      input: steps.design.output
+      instructions: Scout the code for this design, and write no plan. Find the conventions this design must follow in the areas it touches (naming, error handling, logging, shared helpers, tests). Report a checklist the code must follow.
+  - - id: scout_similar
+      agent: planner
+      input: steps.design.output
+      instructions: Scout the code for this design, and write no plan. Find existing implementations similar to this design, and say what to reuse, what to avoid, the integration points and the edge cases already handled.
+- id: revise
+  agent: planner
+  input: |
+    Design: {{ steps.design.output }}
+
+    Architecture: {{ steps.scout_architecture.output }}
+
+    Conventions: {{ steps.scout_conventions.output }}
+
+    Similar code: {{ steps.scout_similar.output }}
+  instructions: |
+    Revise the design so that it fits what the scouts found, and keep it as small as it was. Do not change any file.
+    Give the whole revised design, with what you changed and why, as `design`.
+    Then cut it into tasks, in the order to build them, as `tasks`. Write each task as one line: what to do, and the files or folders it may change, for example "Add IGridMaintenanceService | files: src/Scloud.Core/Grids/". A small feature is one task. Two tasks never change the same file.
+  output: { design: text, tasks: list }
 - id: approve
   approval:
-    summary: steps.design.output
+    summary: steps.revise.output.design
   onReject: design
 - id: build
-  agent: builder
-  input: steps.design.output
-  instructions: Implement the design, add tests for it and run the tests. Commit the work on a new branch named after the ticket; do not push it or open a PR yet. Give the branch's name and what you changed.
+  forEach: steps.revise.output.tasks
+  as: task
+  parallel: 1
+  steps:
+  - id: implement
+    agent: builder
+    input: steps.revise.output.design
+    instructions: |
+      Do this task of the design, and only this task: {{ task }}
+      Change only the files or folders it names; if it needs a file outside them, stop and report a blocker.
+      Add tests for it and run the tests. Commit the work on the branch named after the ticket (create it from the main branch if it does not exist yet). Do not push it or open a PR. Give the branch's name and what you changed.
 - id: review
   branches:
   - - id: code_review
@@ -42,7 +79,7 @@ steps:
     Build: {{ steps.build.output }}
 
     Fixes: {{ steps.fix.output }}
-  instructions: Commit anything still uncommitted on the ticket's branch, push the branch and open a pull request against the main branch (not a draft). Title it with the ticket key and what it does; describe the change in the body. Give the PR's URL.
+  instructions: Commit nothing yourself. If work is still uncommitted on the ticket's branch, stop and say so. Otherwise push the branch and open a pull request against the main branch from the project template, ready for review (not a draft). Give the PR's URL.
   output: { url: text }
 - id: link
   agent: notifier

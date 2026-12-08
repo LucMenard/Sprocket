@@ -5,7 +5,8 @@ import { query, type CanUseTool, type HookCallback, type Options, type Permissio
 import { allowedBashCall } from './bash.ts'
 import { noHooksFolder, withoutGitHooks } from './git-env.ts'
 import { outsideFolder } from './paths.ts'
-import { readsOnlyCall } from './reads.ts'
+import { fromFolder, readsOnlyCall, runsGh } from './reads.ts'
+import { afterClassifier, autoGate, autoModeSettings, loadPolicy, REFUSED } from './policy.ts'
 import { BOARD_SERVER, boardServer, BoardRequests, isBoardTool, needsServer } from './board.ts'
 import type { AgentSpec, CoreMessage, HostMessage, JsonSchema } from './protocol.ts'
 
@@ -38,6 +39,8 @@ export interface HostConfig {
   /** Always set, so the dev build and the bundled exe run the same Claude Code */
   claudePath: string
   settingSources: Array<'user' | 'project' | 'local'>
+  /** Sprocket's data folder, where the rules for jobs on someone else's code are (policy.ts); none: its defaults */
+  dataDir?: string
 }
 
 type Send = (message: HostMessage) => void
@@ -175,32 +178,78 @@ export class Jobs {
     // A shell command the agent type lets through (`allowBash`): it only reads, so it is never asked about
     const allowedCommand = (toolName: string, input: unknown) => toolName === 'Bash' && allowedBashCall(input, agent.allowBash)
     // A tool that reads, or a shell command that only reads (`git diff … | head`): what "before-writes" lets through
-    const reads = (toolName: string, input: unknown) => isReadOnly(toolName) || (toolName === 'Bash' && readsOnlyCall(input))
-    const refused = (toolName: string, input: unknown) =>
-      agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !reads(toolName, input) && !allowedCommand(toolName, input)
-    // A question reads only in its folder: what the code under review asks for elsewhere stays unread
-    const leaves = (toolName: string, input: unknown) => (agent.folderOnly ? outsideFolder(toolName, input, cwd) : null)
-    const canUseTool: CanUseTool = async (toolName, input, { signal }) => {
+    // `at`: the folder the call's shell is in. In the job's folder, an absolute path or a `..` that stays in it reads too
+    const reads = (toolName: string, input: unknown, at?: string) =>
+      isReadOnly(toolName) || (toolName === 'Bash' && readsOnlyCall(input, !agent.userSettingsOnly && !agent.folderOnly, { root: cwd, at }))
+    // The shell's folder comes with the PreToolUse hook only: canUseTool, which hears about the call next, finds it
+    // here under the call's id
+    const shellAt = new Map<string, string>()
+    // The calls the hook left to auto mode's classifier (policy.ts)
+    const classified = new Set<string>()
+    const refused = (toolName: string, input: unknown, at?: string) =>
+      agent.readOnly && !toolName.startsWith('mcp__') && toolName !== STRUCTURED_OUTPUT && !reads(toolName, input, at) && !allowedCommand(toolName, input)
+    // A question reads only in its folder: what the code under review asks for elsewhere stays unread. And an agent
+    // type that lists the GitHub MCP server reads and changes a pull request with it: its `gh` is refused, with why
+    const github = agent.mcp.some((server) => normalize(server).toLowerCase() === 'github')
+    const leaves = (toolName: string, input: unknown) =>
+      (agent.folderOnly ? outsideFolder(toolName, input, cwd) : null) ??
+      (github && toolName === 'Bash' && runsGh(input) ? "Don't run gh: use the GitHub MCP server's tools (mcp__github__…) for the pull request" : null)
+    const canUseTool: CanUseTool = async (toolName, input, asked) => {
+      const { signal, toolUseID } = asked
+      let at = shellAt.get(toolUseID)
+      shellAt.delete(toolUseID)
+      // The classifier refused it and Claude Code hands it over all the same: it stays refused
+      // `decisionReasonType` isn't in the SDK's types; without it the person is asked, as for any other call
+      if (classified.delete(toolUseID) && afterClassifier((asked as { decisionReasonType?: unknown }).decisionReasonType) === 'refuse') {
+        return { behavior: 'deny', message: REFUSED }
+      }
+      // A command that reads only from the folder its shell was in (`cat ../a.txt`) is run from that folder: another
+      // call may have moved the shell since
+      const pinned = at !== undefined && !reads(toolName, input) && reads(toolName, input, at) ? fromFolder(input, at) : null
+      if (!pinned) at = undefined
+      const run = pinned ?? input
       const away = leaves(toolName, input)
       if (away) return { behavior: 'deny', message: away }
-      if (refused(toolName, input)) return { behavior: 'deny', message: 'In this team, another member changes files: tell it on the board' }
+      if (refused(toolName, input, at)) return { behavior: 'deny', message: 'In this team, another member changes files: tell it on the board' }
       if (agent.ask === 'never' || toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, input)) {
-        return { behavior: 'allow', updatedInput: input }
+        return { behavior: 'allow', updatedInput: run }
       }
-      if (agent.ask === 'before-writes' && reads(toolName, input)) return { behavior: 'allow', updatedInput: input }
+      if (agent.ask === 'before-writes' && reads(toolName, input, at)) return { behavior: 'allow', updatedInput: run }
       return this.askCore(jobId, toolName, input, signal)
     }
     // Runs before Claude Code's own permission rules. It refuses MCP servers the agent type doesn't
     // list (allow rules in the user's settings would otherwise let them through), and for
     // "every-action" turns every call into a prompt, since canUseTool only hears about calls that prompt.
-    const preToolUse: HookCallback = async (hookInput) => {
+    const preToolUse: HookCallback = async (hookInput, toolUseID) => {
       const toolName = 'tool_name' in hookInput ? hookInput.tool_name : ''
       const toolInput = 'tool_input' in hookInput ? hookInput.tool_input : undefined
+      const at = hookInput.cwd
+      if (toolName === 'Bash' && toolUseID) {
+        // A call that never reaches canUseTool leaves its entry behind: the oldest go first
+        if (shellAt.size >= 64) shellAt.delete(shellAt.keys().next().value!)
+        shellAt.set(toolUseID, at)
+      }
       const away = leaves(toolName, toolInput)
       if (away) {
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: away } }
       }
-      if (refused(toolName, toolInput)) {
+      const ours = toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, toolInput)
+      const sure = reads(toolName, toolInput)
+      // In auto mode (a job on someone else's code), who decides: see policy.ts. Claude Code says which mode it is
+      // in, so a job it couldn't start in auto mode is decided as before
+      const call = toolInput as { run_in_background?: unknown; dangerouslyDisableSandbox?: unknown } | null | undefined
+      const gate =
+        hookInput.permission_mode === 'auto'
+          ? autoGate({
+              ours,
+              ask: agent.ask,
+              reads: sure,
+              readsFromHere: !sure && reads(toolName, toolInput, at),
+              shell: toolName === 'Bash' && !call?.run_in_background && !call?.dangerouslyDisableSandbox,
+            })
+          : null
+      // A team's reader may run a shell command the classifier accepts: its rules refuse what changes anything
+      if (gate !== 'classify' && refused(toolName, toolInput, at)) {
         return {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
@@ -218,10 +267,20 @@ export class Jobs {
           },
         }
       }
-      const ours = toolName === STRUCTURED_OUTPUT || isBoardTool(toolName) || allowedCommand(toolName, toolInput)
+      if (gate === 'allow') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
+      // The classifier runs it or refuses it; what reaches canUseTool all the same is told apart there
+      if (gate === 'classify') {
+        if (toolUseID) {
+          if (classified.size >= 64) classified.delete(classified.values().next().value!)
+          classified.add(toolUseID)
+        }
+        return {}
+      }
+      if (gate === 'ask') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
       // On a pull request, the user's own allow rules don't let a call through unasked: everything but reading goes
       // to canUseTool, so the agent type's policy decides
-      const askAnyway = agent.ask === 'every-action' || (agent.userSettingsOnly && !reads(toolName, toolInput))
+      // So does what reads only from the folder its shell is in: canUseTool runs it from that folder
+      const askAnyway = agent.ask === 'every-action' || (agent.userSettingsOnly && !sure) || (!sure && reads(toolName, toolInput, at))
       if (askAnyway && !ours) {
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
       }
@@ -238,7 +297,11 @@ export class Jobs {
       // Nor do its git hooks run: git fires them even for `git status` and `git diff` (git-env.ts). A ticket's
       // worktree keeps the project's hooks, and the host's environment as it is
       ...(agent.userSettingsOnly ? { env: withoutGitHooks(process.env, noHooksFolder()) } : {}),
-      permissionMode: 'default',
+      // A pull request is someone else's code: a shell command reads.ts can't prove only reads is judged by Claude
+      // Code's auto mode from the rules of the data folder, not asked about (policy.ts). A question has no shell
+      ...(agent.userSettingsOnly && !agent.folderOnly
+        ? { permissionMode: 'auto' as const, settings: autoModeSettings(loadPolicy(this.config.dataDir), cwd) }
+        : { permissionMode: 'default' as const }),
       model: agent.model,
       canUseTool,
       ...(agent.tools.length ? { tools: agent.tools } : {}),

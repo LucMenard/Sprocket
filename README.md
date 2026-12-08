@@ -143,7 +143,14 @@ Windows only for now.
   `{{ pr.title }}`, `{{ pr.url }}`, `{{ pr.headSha }}` and `{{ pr.baseRef }}`. That checkout is someone else's code,
   so its agents load only your user settings: its `.claude/` settings, hooks and `CLAUDE.md` don't load. Your own
   allow rules don't skip the ask either: anything but reading goes to the agent type's policy, and an agent type set
-  to *Never* asks like *Before writes*. `url` must be the pull request's link on its host. A pull request elsewhere than github.com
+  to *Never* asks like *Before writes*. A shell command is the exception, unless the agent type asks before
+  every action: a command Sprocket can prove only reads runs at once, and any other is judged by Claude Code's auto
+  mode from the rules of `permissions.yaml` in the data folder (`%APPDATA%\com.sprocket.app`). It runs, or it is
+  refused and the agent is told why and goes on another way: a refused command is not put to you. The file holds sentences in plain words under `environment` (what the
+  job is), `allow` (what runs) and `never` (what is refused): by default reading inside the checkout runs, and
+  what changes anything, reads outside the checkout, reaches the network or runs the checkout's code is refused.
+  Sprocket writes the file on the first such job, reads it again for each one, and doesn't start a job while it
+  can't be read; delete it to get the defaults back. `url` must be the pull request's link on its host. A pull request elsewhere than github.com
   also gives its `host` (with its port, if any) and its `kind` (`github` or `gitlab`), and its runs are found with
   `?pr=<host>/<path>%23<number>`. Tracket doesn't list these
   runs.
@@ -160,8 +167,9 @@ Windows only for now.
 - **Fixing on a pull request.** A workflow that is both offered on pull requests and runs what you ask is what
   LeafDiff's *Fix* starts, with a review finding or a reviewer's comment as the request. The
   [*Fix on a pull request*](workflows/fix-a-pull-request.yaml) example has its own `pr-fixer` change the checkout's files and
-  nothing else (it reads with git unasked, and is told not to commit, push or run the code): LeafDiff shows the change and pushes it when its user says so. On a pull request every change and
-  every command waits for your approval in Sprocket, as its code is someone else's. Tracket doesn't list such a
+  nothing else (it reads with git unasked, and is told not to commit, push or run the code): LeafDiff shows the change and pushes it when its user says so. On a pull request every change to a file
+  waits for your approval in Sprocket, as its code is someone else's, and a shell command that does more than read
+  is refused by the rules of `permissions.yaml` (running the checkout's tests too, until you change them). Tracket doesn't list such a
   workflow. Copy the file into an existing folder to get it.
 - **Questions.** A quick question to an agent type about some code, outside any run (LeafDiff's Explain): one
   session with reading tools only (Read, Grep, Glob), and only inside its folder, with no MCP server started, no
@@ -185,6 +193,7 @@ Windows only for now.
   and kills it with its agents on quit. It also exits by itself if the app dies.
 - **SQLite** at `%APPDATA%\com.sprocket.app\sprocket.sqlite`: runs, jobs, agent messages, approvals and
   the append-only activity log.
+- **`permissions.yaml`** beside it: what a shell command may do in a job on a pull request (see above).
 
 Next: the Tracket pull request (Settings › Sprocket, the Agents button and the Agents section on the ticket).
 Later: notifications, the graph editor, Jira triggers.

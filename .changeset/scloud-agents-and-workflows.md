@@ -1,0 +1,7 @@
+---
+"sprocket": patch
+---
+
+A smaller set of example agent types, and new example workflows from the Scloud setup. There are now 12 example agents instead of 15: a step's instructions say what the `planner` writes (a plan, a design, a scout report) and what the `code-reviewer` focuses on (bugs, conventions, maintainability, performance, tests, the ticket), so `architect`, `code-explorer`, `design-reviewer`, `test-writer`, `test-runner` and `doc-writer` are gone, and the `builder` opens the pull request from the project's template. New agents: `pr-reviewer`, `ops-investigator` (it only reads: it investigates, and plans an ops task) and `ops-runner` (it carries out an approved plan, and every command asks first). New workflows: "Run an ops task" (it always waits for your approval), "Investigate infrastructure", "Open a pull request" and "Refine a ticket". "Build a feature" now takes the plan already on the ticket when there is one, checks the design against the code before you approve it, and builds it task by task. "Review a change" now runs four reviews in parallel (bugs and performance, conventions and maintainability, tests and the ticket, security) and comments a summary with the findings. These are examples written into a new data folder: an existing one keeps its files.
+
+On a pull request, every finding now starts with a tag (`⚠️ issue:`, `🎯 suggestion:`, `❓ question:`, `🥜 nitpick:`, `🗑️ chore:` or `🔤 typo:`), and the review is written by `pr-reviewer`, which asks the code reviewer for each focus instead of applying those rules itself.
