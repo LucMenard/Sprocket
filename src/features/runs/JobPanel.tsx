@@ -147,7 +147,28 @@ function Asks({ run, parent }: { run: Run; parent: Job }) {
  * Talking with the step's agent. While it works, a message reaches it at its next turn (it shows in its session).
  * Once it's over, a message resumes its session as a chat: the run doesn't wait for it.
  */
-/** Stops this agent while it works; the rest of the run goes on, and Retry resumes it */
+/** What a script step gave: its exit code, then what it printed */
+function ScriptResult({ data }: { data: { exit_code: number; stdout: string; stderr: string } }) {
+  const pre = 'max-h-60 overflow-auto rounded-lg border border-ct-border bg-ct-subtle p-3 text-xs whitespace-pre-wrap ct-mono'
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[13px]">
+        Exit code <strong className="ct-mono">{data.exit_code}</strong>
+        <span className="ml-2 text-xs text-ct-text-3">{data.exit_code === 0 ? 'succeeded' : 'non-zero: the steps after it decide what that means'}</span>
+      </p>
+      <Fold title="Output (stdout)">
+        <pre className={pre}>{data.stdout || '(nothing)'}</pre>
+      </Fold>
+      {data.stderr && (
+        <Fold title="Errors (stderr)">
+          <pre className={pre}>{data.stderr}</pre>
+        </Fold>
+      )}
+    </div>
+  )
+}
+
+/** Stops this agent (or script) while it works; the rest of the run goes on, and Retry resumes it */
 export function StopAgent({ job, small }: { job: Job; small?: boolean }) {
   const queryClient = useQueryClient()
   const stop = useMutation({
@@ -155,16 +176,21 @@ export function StopAgent({ job, small }: { job: Job; small?: boolean }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['runs'] }),
   })
   if (job.state !== 'running' && job.state !== 'waiting') return null
+  const script = job.kind === 'script'
   return (
     <>
       <button
         type="button"
         className={cn('ct-btn ct-btn-danger', small && 'ct-btn-sm')}
         disabled={stop.isPending}
-        title="Stops this agent only. The step shows as interrupted, and Resume picks its session up again."
+        title={
+          script
+            ? 'Stops this script and what it started. The step shows as interrupted, and Retry runs it again.'
+            : 'Stops this agent only. The step shows as interrupted, and Resume picks its session up again.'
+        }
         onClick={() => stop.mutate()}
       >
-        Stop agent
+        {script ? 'Stop script' : 'Stop agent'}
       </button>
       {stop.error && <p className="text-xs text-ct-failed">{(stop.error as unknown as AppError).message}</p>}
     </>
@@ -465,7 +491,9 @@ export function JobPanel({ run, stepId, onOpenSession }: { run: Run; stepId: str
 
           <Findings run={run} jobId={job.id} />
 
-          {job.data != null && step.kind !== 'forEach' ? (
+          {job.kind === 'script' && job.data != null ? (
+            <ScriptResult data={job.data as { exit_code: number; stdout: string; stderr: string }} />
+          ) : job.data != null && step.kind !== 'forEach' ? (
             <Fold title="JSON output">
               <pre className="max-h-60 overflow-auto rounded-lg border border-ct-border bg-ct-subtle p-3 text-xs whitespace-pre-wrap ct-mono">{JSON.stringify(job.data, null, 2)}</pre>
             </Fold>
@@ -504,7 +532,7 @@ export function JobPanel({ run, stepId, onOpenSession }: { run: Run; stepId: str
                   Open agent session
                 </button>
               )}
-              {runsAgent && job && <StopAgent job={job} />}
+              {(runsAgent || step.kind === 'script') && job && <StopAgent job={job} />}
             </div>
           )}
         </>

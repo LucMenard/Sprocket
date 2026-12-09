@@ -1706,6 +1706,131 @@ fn a_switch_with_no_case_for_its_value_and_no_default_fails() {
     assert_eq!(switch.error.as_deref(), Some("No case for \"question\", and no default (cases: bug, feature)"));
 }
 
+// ---- Script steps ----
+
+const CHECK: &str = "name: Check
+maxParallelRuns: 3
+steps:
+- id: plan
+  agent: planner
+  output: { branch: text }
+- id: check
+  script:
+    shell: bash
+    run: |
+      git switch \"$BRANCH\" && npm test
+    env:
+      BRANCH: '{{ steps.plan.output.branch }}'
+  input: steps.plan.output.branch
+- id: failing
+  if: steps.check.output.exit_code != 0
+  then:
+  - id: fix
+    agent: builder
+    input: '{{ steps.check.output.stderr }}'
+  else:
+  - id: report
+    agent: planner
+    input: '{{ steps.check.output.stdout }}'
+";
+
+impl World {
+    /// The scripts the engine asked to run since the last call (tests run none).
+    fn scripts(&self) -> Vec<script::ScriptStart> {
+        std::mem::take(&mut *self.engine.held_scripts.lock().unwrap())
+    }
+
+    fn script_ends(&self, job_id: &str, exit_code: i32, stdout: &str, stderr: &str) {
+        let end = script::ScriptEnd { exit_code, stdout: stdout.into(), stderr: stderr.into(), error: None };
+        self.engine.script_ended(job_id, end);
+    }
+}
+
+#[test]
+fn a_script_gets_values_in_env_and_stdin_and_gives_its_exit_code_and_output() {
+    let w = world();
+    w.with("check", CHECK);
+    for (code, step, read) in [(1, "fix", "2 tests failed"), (0, "report", "all green")] {
+        let run = w.start_wf("check");
+        let (plan, _) = w.last_start();
+        w.end_with(&plan, json!({ "branch": "sis-245; rm -rf /" }));
+        let scripts = w.scripts();
+        assert_eq!(scripts.len(), 1);
+        let s = &scripts[0];
+        // The value reaches the script as a variable and on stdin, never in its text
+        assert_eq!(s.text.trim(), "git switch \"$BRANCH\" && npm test");
+        assert_eq!(s.env, [("BRANCH".to_string(), "sis-245; rm -rf /".to_string())]);
+        assert_eq!(s.input.as_deref(), Some("sis-245; rm -rf /"));
+        // In the run's folder (resolved, so not written as the test wrote it)
+        assert!(s.cwd.ends_with(std::path::Path::new(&w.folder).file_name().unwrap().to_str().unwrap()), "{}", s.cwd);
+        assert_eq!(s.minutes, workflow::SCRIPT_MINUTES);
+        assert_eq!(w.run(&run.id).state, "running");
+
+        // A non-zero code doesn't fail the step: the condition after it decides
+        w.script_ends(&s.job_id, code, "all green", "2 tests failed");
+        let job = w.run(&run.id).jobs.into_iter().find(|j| j.kind == "script").unwrap();
+        assert_eq!((job.state.as_str(), job.output.as_deref()), ("done", Some("all green")));
+        assert_eq!(job.data, Some(json!({ "exit_code": code, "stdout": "all green", "stderr": "2 tests failed" })));
+        let (next, prompt) = w.last_start();
+        assert!(prompt.contains(&format!("Your step: {step}.")), "{code}: {prompt}");
+        assert!(prompt.contains(&format!("## Input from earlier steps\n\n{read}")), "{prompt}");
+        w.end(&next, "ok");
+        assert_eq!(w.run(&run.id).state, "passed");
+    }
+}
+
+#[test]
+fn a_script_that_cant_run_fails_its_step_and_retry_runs_it_again() {
+    let w = world();
+    w.with("check", CHECK);
+    let run = w.start_wf("check");
+    let (plan, _) = w.last_start();
+    w.end_with(&plan, json!({ "branch": "b" }));
+    let first = w.scripts().remove(0);
+    let end = script::ScriptEnd { exit_code: -1, error: Some("The script ran for more than 10 minutes and was stopped".into()), ..Default::default() };
+    w.engine.script_ended(&first.job_id, end);
+    let view = w.run(&run.id);
+    assert_eq!(view.state, "failed");
+    let job = view.jobs.iter().find(|j| j.kind == "script").unwrap();
+    assert_eq!(job.error.as_deref(), Some("The script ran for more than 10 minutes and was stopped"));
+
+    w.engine.retry_job(&first.job_id).unwrap();
+    let again = w.scripts();
+    assert_eq!(again.len(), 1);
+    assert_ne!(again[0].job_id, first.job_id);
+    // The first run's end, coming late, changes nothing
+    w.script_ends(&first.job_id, 0, "late", "");
+    w.script_ends(&again[0].job_id, 0, "ok", "");
+    let (_, prompt) = w.last_start();
+    assert!(prompt.contains("Your step: report."));
+}
+
+#[test]
+fn cancelling_or_stopping_a_run_stops_its_script_and_a_restart_interrupts_it() {
+    let w = world();
+    w.with("check", CHECK);
+    let mut jobs = Vec::new();
+    for _ in 0..3 {
+        let run = w.start_wf("check");
+        let (plan, _) = w.last_start();
+        w.end_with(&plan, json!({ "branch": "b" }));
+        jobs.push((run.id, w.scripts().remove(0).job_id));
+    }
+    w.engine.cancel_run(&jobs[0].0, "Luc").unwrap();
+    w.script_ends(&jobs[0].1, 0, "too late", "");
+    let script = w.run(&jobs[0].0).jobs.into_iter().find(|j| j.kind == "script").unwrap();
+    assert_eq!((script.state.as_str(), script.output), ("stopped", None));
+
+    w.engine.stop_job(&jobs[1].1, "Luc").unwrap();
+    let view = w.run(&jobs[1].0);
+    assert_eq!(view.jobs.iter().find(|j| j.kind == "script").unwrap().state, "interrupted");
+
+    w.engine.recover().unwrap();
+    let view = w.run(&jobs[2].0);
+    assert_eq!(view.state, "interrupted");
+    assert_eq!(view.jobs.iter().find(|j| j.kind == "script").unwrap().state, "interrupted");
+}
+
 // ---- Talking with a step's agent ----
 
 impl World {

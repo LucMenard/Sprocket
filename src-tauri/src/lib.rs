@@ -118,6 +118,7 @@ fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let sink = LiveSink { host: host.clone(), app: app.handle().clone(), events: events.clone(), notify };
     let engine = Arc::new(engine::Engine::new(db, Box::new(sink), workflows_dir.clone()));
     engine.set_run_budget(settings.get().run_budget_usd);
+    engine.run_scripts();
     // Nothing runs yet: whatever was running when the app last stopped is Interrupted
     engine.recover().map_err(|e| e.message)?;
     let handler = engine.clone();

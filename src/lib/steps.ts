@@ -110,6 +110,7 @@ export function emptyStep(id: string, kind: StepKind): WorkflowStep {
     ticket: null,
     switch: null,
     cases: [],
+    script: kind === 'script' ? { shell: 'bash', run: '', minutes: null, env: {} } : null,
   }
 }
 

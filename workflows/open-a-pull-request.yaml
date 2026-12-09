@@ -5,7 +5,7 @@ maxParallelRuns: 3
 steps:
 - id: pr
   agent: builder
-  instructions: Change no file and make no commit. Push the ticket's branch and open a draft pull request against the main branch from the project's template. If there is uncommitted work, if you are on the main branch or if there is nothing to push, open nothing and say why. Give the PR's URL, and whether you opened it.
+  instructions: Change no file and make no commit. Open a draft pull request for the ticket's branch. If you open nothing, say why. Give the PR's URL, and whether you opened it.
   output: { opened: yes/no, url: text, note: text }
 - id: linked
   if: steps.pr.output.opened

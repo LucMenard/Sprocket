@@ -1,5 +1,5 @@
 name: Build a feature
-description: Design it (or take the plan already on the ticket), check the design against the code, get your approval, build it task by task, review it for bugs and security, fix what blocks, then open a PR, link it on the ticket and move the ticket to In Review.
+description: Design it (or take the plan already on the ticket), check the design against the code, get your approval, build it task by task, review it for bugs and security, fix what blocks, then open a draft PR, link it on the ticket and move the ticket to In Review.
 offerInTracket: true
 maxParallelRuns: 2
 steps:
@@ -79,15 +79,18 @@ steps:
     Build: {{ steps.build.output }}
 
     Fixes: {{ steps.fix.output }}
-  instructions: Commit nothing yourself. If work is still uncommitted on the ticket's branch, stop and say so. Otherwise push the branch and open a pull request against the main branch from the project template, ready for review (not a draft). Give the PR's URL.
-  output: { url: text }
-- id: link
-  agent: notifier
-  action:
-    do: comment
-    text: "Pull request: {{ steps.pr.output.url }}"
-- id: in_review
-  agent: notifier
-  action:
-    do: status
-    to: In Review
+  instructions: Commit nothing yourself. Open a draft pull request for the ticket's branch. If you open nothing, say why. Give the PR's URL, and whether you opened it.
+  output: { opened: yes/no, url: text, note: text }
+- id: opened
+  if: steps.pr.output.opened
+  then:
+  - id: link
+    agent: notifier
+    action:
+      do: comment
+      text: "Pull request: {{ steps.pr.output.url }}"
+  - id: in_review
+    agent: notifier
+    action:
+      do: status
+      to: In Review

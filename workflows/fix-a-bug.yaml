@@ -13,7 +13,12 @@ steps:
 - id: fix
   agent: fixer
   input: steps.plan.output
-  instructions: Fix the bug as planned, add a test that fails without the fix, run the tests, push a branch named after the ticket and open a draft PR.
+  instructions: Fix the bug as planned, add a test that fails without the fix, and run the tests. Commit the fix on the branch named after the ticket (create it from the main branch if it does not exist yet). Do not push it or open a PR. Give the branch's name and what you changed.
+- id: pr
+  agent: builder
+  input: steps.fix.output
+  instructions: Commit nothing yourself. Open a draft pull request for the ticket's branch. If you open nothing, say why. Give the PR's URL, and whether you opened it.
+  output: { opened: yes/no, url: text, note: text }
 - id: review
   agent: code-reviewer
   input: steps.fix.output
@@ -25,4 +30,4 @@ steps:
   - id: refix
     agent: fixer
     input: steps.review.output.findings
-    instructions: Fix the blocking findings of this review, run the tests, and push the fix to the PR's branch.
+    instructions: Fix the blocking findings of this review, run the tests, commit the fix and push it to the PR's branch.

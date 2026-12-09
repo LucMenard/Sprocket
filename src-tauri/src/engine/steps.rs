@@ -16,7 +16,9 @@ use crate::db::NOW;
 use crate::error::{AppError, Result};
 use crate::expr;
 use crate::host::protocol::{AgentSpec, BoardAccess, CoreMessage, HostMessage, Limits};
-use crate::workflow::{as_template, ActionKind, ItemFailure, Step, StepKind, Workflow, MAX_ITEMS};
+use crate::workflow::{as_template, ActionKind, ItemFailure, Step, StepKind, Workflow, MAX_ITEMS, SCRIPT_MINUTES};
+
+use super::script::{ScriptEnd, ScriptStart};
 
 pub struct Out {
     pub ready: bool,
@@ -25,6 +27,10 @@ pub struct Out {
     pub workflows_dir: PathBuf,
     /// Worktrees to make once the change is saved, for launch steps on another ticket
     pub prepare: Vec<Prepare>,
+    /// Script steps to run once the change is saved
+    pub scripts: Vec<ScriptStart>,
+    /// Script steps to stop once the change is saved, by job
+    pub kill_scripts: Vec<String>,
     /// The most one run may spend (Settings › Agents); none: no such limit
     pub run_budget: Option<f64>,
 }
@@ -510,6 +516,9 @@ fn compose_prompt(conn: &Connection, run: &RunRow, step: &Step, scope: &str, fee
 /// Starts an agent, action or approval step in `scope`.
 fn start_step(conn: &Connection, run: &RunRow, step: &Step, scope: &str, feedback: Option<String>, session: Option<String>, out: &mut Out) -> Result<Status> {
     let name = label(&step.id, scope);
+    if step.kind == StepKind::Script {
+        return start_script(conn, run, step, scope, out);
+    }
     if step.kind == StepKind::Team {
         return super::team::start(conn, run, step, scope, feedback, out);
     }
@@ -609,7 +618,7 @@ fn node(conn: &Connection, run: &RunRow, step: &Step, scope: &str, out: &mut Out
             Some(j) if j.state == "queued" => launch(conn, run, step, scope, Some(&j), out),
             Some(j) => Ok(status_of(&j.state)),
         },
-        StepKind::Agent | StepKind::Action | StepKind::Approval | StepKind::Team => match job {
+        StepKind::Agent | StepKind::Action | StepKind::Approval | StepKind::Team | StepKind::Script => match job {
             None => start_step(conn, run, step, scope, None, None, out),
             Some(j) => Ok(status_of(&j.state)),
         },
@@ -1012,6 +1021,69 @@ fn fail_job(conn: &Connection, run_id: &str, job_id: &str, why: &str) -> Result<
     Ok(Status::Failed)
 }
 
+// ---- Script steps ----
+
+/// A script step: its process runs once this change is saved (`Out::scripts`), and `script_ended` ends the job.
+/// Its `env` and `input` are filled in here; its text never is.
+fn start_script(conn: &Connection, run: &RunRow, step: &Step, scope: &str, out: &mut Out) -> Result<Status> {
+    let job_id = insert_job(conn, &run.id, scope, &step.id, "script", "running")?;
+    let Some(script) = &step.script else {
+        return fail_job(conn, &run.id, &job_id, "The step has no script");
+    };
+    let env = script.env.iter().map(|(k, v)| (k.clone(), render(conn, run, scope, v))).collect();
+    let input = step.input.as_deref().map(|t| render(conn, run, scope, t));
+    activity(conn, &run.id, Some(&job_id), "job.started", &label(&step.id, scope))?;
+    out.scripts.push(ScriptStart {
+        job_id,
+        run_id: run.id.clone(),
+        step: step.id.clone(),
+        cwd: run.folder.clone(),
+        shell: script.shell,
+        text: script.run.clone(),
+        input,
+        env,
+        minutes: script.minutes.unwrap_or(SCRIPT_MINUTES),
+    });
+    Ok(Status::Busy)
+}
+
+/// A script's process ended. Whatever its exit code, the step is done and gives it, with what it printed, to the
+/// steps after it: a condition decides what a non-zero code means. Only a script that couldn't start or ran out of
+/// time fails. Ignored when the job no longer waits for it (stopped, cancelled, redone).
+pub fn script_ended(conn: &Connection, job_id: &str, end: ScriptEnd, out: &mut Out) -> Result<()> {
+    let Some(j) = job(conn, job_id)?.filter(|j| j.state == "running" && !j.superseded) else { return Ok(()) };
+    let data = serde_json::json!({ "exit_code": end.exit_code, "stdout": end.stdout, "stderr": end.stderr });
+    match &end.error {
+        Some(why) => {
+            end_job(conn, job_id, Ended { error: Some(why), data: Some(&data), ..Ended::new("failed") })?;
+            activity(conn, &j.run_id, Some(job_id), "job.failed", why)?;
+        }
+        None => {
+            end_job(conn, job_id, Ended { output: Some(&end.stdout), data: Some(&data), ..Ended::new("done") })?;
+            activity(conn, &j.run_id, Some(job_id), "script.ended", &format!("{}: exit code {}", label(&j.step_id, &j.scope), end.exit_code))?;
+        }
+    }
+    drive(conn, &j.run_id, out)
+}
+
+/// At start: no script runs any more, so the ones that ran when Sprocket closed are interrupted, with their runs.
+/// Not when only the agent host stops: scripts don't run there.
+pub fn interrupt_scripts(conn: &Connection, why: &str) -> Result<()> {
+    let mut stmt = conn.prepare("SELECT id, run_id FROM jobs WHERE kind = 'script' AND state = 'running'")?;
+    let running: Vec<(String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (job_id, run_id) in running {
+        end_job(conn, &job_id, Ended { error: Some(why), ..Ended::new("interrupted") })?;
+        activity(conn, &run_id, Some(&job_id), "job.interrupted", why)?;
+        let state: String = conn.query_row("SELECT state FROM runs WHERE id = ?1", [&run_id], |r| r.get(0))?;
+        if is_active(&state) {
+            expire_approvals(conn, &run_id, None, false)?;
+            activity(conn, &run_id, None, "run.interrupted", why)?;
+            set_run_state(conn, &run_id, "interrupted")?;
+        }
+    }
+    Ok(())
+}
+
 /// A launch step: its run starts, and the step waits for it. On another ticket, that ticket's worktree is made first,
 /// after this change is saved (`Out::prepare`, then `prepared`). At its workflow's limit of runs, the step waits
 /// (`queued`) and tries again when a run ends. `queued`: the step's job, waiting for a place.
@@ -1186,6 +1258,9 @@ pub fn cancel(conn: &Connection, run_id: &str, by: &str, out: &mut Out) -> Resul
     for job_id in running {
         out.messages.push(CoreMessage::JobStop { job_id });
     }
+    let mut stmt = conn.prepare("SELECT id FROM jobs WHERE run_id = ?1 AND kind = 'script' AND state = 'running'")?;
+    let scripts: Vec<String> = stmt.query_map([run_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    out.kill_scripts.extend(scripts);
     conn.execute(
         &format!(
             "UPDATE jobs SET state = 'stopped', ended_at = {NOW} WHERE run_id = ?1 AND state IN ('running', 'waiting', 'queued', 'preparing')"
@@ -1211,7 +1286,11 @@ pub fn cancel(conn: &Connection, run_id: &str, by: &str, out: &mut Out) -> Resul
 /// neither its step's retries nor its "on failure" apply, and Retry resumes its session. The run goes on while other
 /// jobs work, then shows as interrupted. A talk after a step only ends; its run never waited for it.
 pub fn stop_job(conn: &Connection, job: &Job, by: &str, out: &mut Out) -> Result<()> {
-    out.messages.push(CoreMessage::JobStop { job_id: job.id.clone() });
+    if job.kind == "script" {
+        out.kill_scripts.push(job.id.clone());
+    } else {
+        out.messages.push(CoreMessage::JobStop { job_id: job.id.clone() });
+    }
     super::colleagues::stop_asks_of(conn, &job.id, out)?;
     expire_approvals(conn, &job.run_id, Some(&job.id), false)?;
     let why = format!("Stopped by {by}");
@@ -1288,7 +1367,7 @@ pub fn retry(conn: &Connection, run: &RunRow, job: &Job, out: &mut Out) -> Resul
                 params![run.id, scope_prefix(&j.scope, level), loop_id],
             )?;
         }
-        if matches!(j.kind.as_str(), "agent" | "action" | "approval") {
+        if matches!(j.kind.as_str(), "agent" | "action" | "approval" | "script") {
             start_step(conn, run, place.step, &j.scope, None, j.session.clone(), out)?;
             if j.session.is_some() {
                 super::findings::carry_over(conn, &run.id, j)?;
