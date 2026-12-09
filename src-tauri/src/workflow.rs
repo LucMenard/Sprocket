@@ -1314,6 +1314,7 @@ mod tests {
                 ("plan", StepKind::Agent),
                 ("approve", StepKind::Approval),
                 ("fix", StepKind::Agent),
+                ("pr", StepKind::Agent),
                 ("review", StepKind::Agent),
                 ("blocked", StepKind::Condition)
             ]

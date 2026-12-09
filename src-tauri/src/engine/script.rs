@@ -71,7 +71,7 @@ fn path_dirs() -> Vec<PathBuf> {
 fn bash() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
         .iter()
-        .filter_map(|v| std::env::var_os(v))
+        .filter_map(std::env::var_os)
         .map(|p| PathBuf::from(p).join("Git").join("bin").join("bash.exe"))
         .collect();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
