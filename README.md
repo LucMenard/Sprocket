@@ -15,6 +15,12 @@ Windows only for now.
   - A switch takes one of several branches: the value of its expression (`switch: steps.triage.output.kind`)
     picks the case of that name (`cases: [{case: bug, steps: …}, …]`), compared as text without case, else its
     `default`. With no case for the value and no default, the step fails. The steps after it read whichever ran.
+  - A script runs a command or a Bash (Git Bash) or Python script on this computer, in the run's folder:
+    `script: {shell: bash, run: npm test, minutes: 10, env: {BRANCH: '{{ steps.plan.output.branch }}'}}`, with
+    `input` on its stdin. Its text runs as written: values from the run reach it only through `env` and stdin, so a
+    ticket or a request can't turn into commands. Later steps read `steps.<id>.output.exit_code`, `.stdout` and
+    `.stderr` (the last 64 KB of each). A non-zero exit code doesn't fail the step; a condition after it decides.
+    It fails only when it can't start or runs past its time limit (10 minutes unless set, 240 at most).
   - A For each takes every item of a list through its steps, one at a time or a few in parallel, and stops or goes
     on when an item fails.
   - Parallel branches run at the same time, and the step after them waits for all of them.

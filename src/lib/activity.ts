@@ -26,6 +26,8 @@ export function describe(what: string, detail: string | null): string {
       return `Waiting for room: ${d}`
     case 'job.retried':
       return `Step ${d} retried`
+    case 'script.ended':
+      return `Script ${d}`
     case 'job.done':
       return `Step ${d} done`
     case 'job.failed':

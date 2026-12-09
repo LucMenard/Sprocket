@@ -13,6 +13,7 @@ mod colleagues;
 mod findings;
 mod pull_request;
 mod review;
+mod script;
 mod questions;
 mod team;
 mod signals;
@@ -90,6 +91,11 @@ pub struct Engine {
     workflows_dir: PathBuf,
     /// The most one run may spend (Settings › Agents)
     run_budget: std::sync::Mutex<Option<f64>>,
+    /// Script steps' processes
+    scripts: script::Runner,
+    /// Itself, for the threads that run scripts; unset (as in tests) holds them in `held_scripts` instead
+    me: std::sync::OnceLock<std::sync::Weak<Engine>>,
+    held_scripts: std::sync::Mutex<Vec<script::ScriptStart>>,
 }
 
 /// `ABC-123`, the same rule as Tracket's.
@@ -114,7 +120,42 @@ fn valid_issue_key(key: &str) -> bool {
 
 impl Engine {
     pub fn new(db: Db, sink: Box<dyn Sink>, workflows_dir: PathBuf) -> Self {
-        Self { db, sink, workflows_dir, run_budget: std::sync::Mutex::new(None) }
+        Self {
+            db,
+            sink,
+            workflows_dir,
+            run_budget: std::sync::Mutex::new(None),
+            scripts: script::Runner::default(),
+            me: std::sync::OnceLock::new(),
+            held_scripts: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Lets the engine run script steps, each on a thread of its own. Called once, at start.
+    pub fn run_scripts(self: &std::sync::Arc<Self>) {
+        let _ = self.me.set(std::sync::Arc::downgrade(self));
+    }
+
+    /// Runs script steps after the change that started them is saved; their end is another change.
+    fn start_scripts(&self, scripts: Vec<script::ScriptStart>) {
+        let Some(me) = self.me.get().and_then(std::sync::Weak::upgrade) else {
+            self.held_scripts.lock().unwrap_or_else(|e| e.into_inner()).extend(scripts);
+            return;
+        };
+        for s in scripts {
+            let me = me.clone();
+            std::thread::spawn(move || {
+                let end = me.scripts.run(&s);
+                me.script_ended(&s.job_id, end);
+            });
+        }
+    }
+
+    /// A script step's process ended (or couldn't start).
+    fn script_ended(&self, job_id: &str, end: script::ScriptEnd) {
+        if let Err(e) = self.change(|conn, out| steps::script_ended(conn, job_id, end, out)) {
+            log::warn!("engine: a script ended: {}", e.message);
+        }
     }
 
     /// The most one run may spend from now on; none: no such limit. Jobs already working keep theirs.
@@ -149,6 +190,8 @@ impl Engine {
                 messages: Vec::new(),
                 workflows_dir: self.workflows_dir.clone(),
                 prepare: Vec::new(),
+                scripts: Vec::new(),
+                kill_scripts: Vec::new(),
                 run_budget: *self.run_budget.lock().unwrap_or_else(|e| e.into_inner()),
             };
         let value = {
@@ -161,6 +204,10 @@ impl Engine {
         for message in out.messages {
             self.sink.send(message);
         }
+        for job_id in &out.kill_scripts {
+            self.scripts.kill(job_id);
+        }
+        self.start_scripts(out.scripts);
         if notify {
             self.sink.changed();
         }
@@ -475,8 +522,8 @@ impl Engine {
     pub fn stop_job(&self, job_id: &str, by: &str) -> Result<()> {
         self.change(|conn, out| {
             let job = steps::job(conn, job_id)?.ok_or_else(|| AppError::new("notFound", "No such job"))?;
-            if !matches!(job.kind.as_str(), "agent" | "action" | "chat") {
-                return Err(AppError::new("conflict", "Only an agent's own session can be stopped; cancel the run to stop the rest"));
+            if !matches!(job.kind.as_str(), "agent" | "action" | "chat" | "script") {
+                return Err(AppError::new("conflict", "Only an agent's own session or a script can be stopped; cancel the run to stop the rest"));
             }
             if !matches!(job.state.as_str(), "running" | "waiting") {
                 return Err(AppError::new("conflict", format!("The agent is not working: it is {}", job.state)));
@@ -552,6 +599,7 @@ impl Engine {
             review::interrupt_all(conn, "Sprocket was closed while it ran")?;
             questions::interrupt_all(conn, "Sprocket was closed while it was answered")?;
             approvals::clear_holds(conn)?;
+            steps::interrupt_scripts(conn, "Sprocket was closed while it ran")?;
             steps::interrupt_all(conn, "Sprocket was closed while it ran")
         })
     }

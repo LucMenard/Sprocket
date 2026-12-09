@@ -37,6 +37,10 @@ function runFlow(run: Run) {
         const took = jobs.at(-1)?.state === 'done' ? (jobs.at(-1)?.output ?? undefined) : undefined
         node.took = took
         if (took) node.sub = `Took ${took} · ${s.switch}`
+      } else if (s.kind === 'script' && jobs.at(-1)?.state === 'done') {
+        const code = (jobs.at(-1)?.data as { exit_code?: number } | null)?.exit_code
+        if (code != null) node.badge = `exit ${code}`
+        if (attempts > 1) node.badge = `exit ${code} · ×${attempts}`
       } else if (s.kind === 'team') {
         const working = run.jobs.filter((j) => j.kind === 'member' && j.stepId.startsWith(`${s.id}~`) && (j.state === 'running' || j.state === 'waiting'))
         if (working.length) node.badge = `${working.length} at work`

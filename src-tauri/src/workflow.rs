@@ -323,6 +323,9 @@ pub struct FileStep {
     /// For a launch step: the ticket that run works on (`SIS-301`, or `SIS-301 Its title`); the run's own when left out
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
+    /// A command or script run on this computer, in the run's folder; `input` goes to its stdin
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -389,6 +392,52 @@ pub struct Action {
     pub to: Option<String>,
 }
 
+/// What runs a script step's text.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Shell {
+    /// Git Bash on Windows: one command, or a whole script
+    #[default]
+    Bash,
+    Python,
+}
+
+/// A script step: its text runs as written. Values from the run never go into the text, where a ticket or a
+/// webhook's request could turn into commands: they reach the script as environment variables (`env`) or on stdin.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Script {
+    #[serde(default)]
+    pub shell: Shell,
+    pub run: String,
+    /// Stopped and failed after this long; 10 when left out
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+    /// Environment variables, each a template: `BRANCH: "{{ steps.plan.output.branch }}"`
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
+pub const SCRIPT_MINUTES: u32 = 10;
+pub const MAX_SCRIPT_MINUTES: u32 = 240;
+/// What a script step gives the steps after it: `steps.<id>.output.exit_code` and so on.
+pub const SCRIPT_OUTPUT: [&str; 3] = ["exit_code", "stdout", "stderr"];
+
+/// A script's text with a `{{ steps.… }}` (or `request`, `pr`, a loop's item) in it: someone expected it filled in.
+/// Other `{{` are the script's own, such as a Python f-string's.
+fn looks_like_template(text: &str, items: &[String]) -> bool {
+    text.split("{{").skip(1).any(|part| {
+        let inner = part.split("}}").next().unwrap_or_default().trim();
+        let head = inner.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).next().unwrap_or_default();
+        ["steps", "request", "pr"].contains(&head) || items.iter().any(|i| i == head)
+    })
+}
+
+fn valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// What a loop does when one item fails.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -422,6 +471,8 @@ pub enum StepKind {
     Launch,
     /// One branch out of several, picked by a value
     Switch,
+    /// A command or script run on this computer; gives its exit code and output
+    Script,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -489,6 +540,9 @@ pub struct Step {
     pub switch: Option<String>,
     #[serde(default)]
     pub cases: Vec<String>,
+    /// A script step's shell, text, time limit and environment
+    #[serde(default)]
+    pub script: Option<Script>,
 }
 
 impl Step {
@@ -584,6 +638,17 @@ impl Step {
             StepKind::Launch => {
                 f.launch = text(&self.launch);
                 f.ticket = text(&self.ticket);
+                f.input = text(&self.input);
+            }
+            StepKind::Script => {
+                let s = self.script.clone().unwrap_or_default();
+                f.script = Some(Script {
+                    shell: s.shell,
+                    // Kept as written but for trailing blank lines: indentation matters in Python
+                    run: s.run.trim_end().to_string(),
+                    minutes: s.minutes.filter(|&m| m != SCRIPT_MINUTES),
+                    env: s.env.into_iter().map(|(k, v)| (k.trim().to_string(), v)).filter(|(k, _)| !k.is_empty()).collect(),
+                });
                 f.input = text(&self.input);
             }
         }
@@ -817,12 +882,13 @@ impl Checker<'_> {
             s.team.is_some(),
             s.launch.is_some(),
             s.switch.is_some(),
+            s.script.is_some(),
         ];
         let kind = match kinds.iter().filter(|k| **k).count() {
             0 if s.agent.is_some() => StepKind::Agent,
             0 => {
                 return Err(format!(
-                    "Step `{id}` needs one of `agent`, `approval`, `action`, `if`, `forEach`, `branches`, `team`, `launch` or `switch`"
+                    "Step `{id}` needs one of `agent`, `approval`, `action`, `if`, `forEach`, `branches`, `team`, `launch`, `switch` or `script`"
                 ))
             }
             1 => [
@@ -834,10 +900,11 @@ impl Checker<'_> {
                 StepKind::Team,
                 StepKind::Launch,
                 StepKind::Switch,
+                StepKind::Script,
             ][kinds.iter().position(|k| *k).unwrap_or_default()],
             _ => {
                 return Err(format!(
-                    "Step `{id}` can be only one of an approval, an action, an `if`, a `forEach`, `branches`, a `team`, a `launch` or a `switch`"
+                    "Step `{id}` can be only one of an approval, an action, an `if`, a `forEach`, `branches`, a `team`, a `launch`, a `switch` or a `script`"
                 ))
             }
         };
@@ -845,7 +912,7 @@ impl Checker<'_> {
         let stray = [
             ("agent", s.agent.is_some() && !matches!(kind, StepKind::Agent | StepKind::Action)),
             ("instructions", s.instructions.is_some() && kind != StepKind::Agent),
-            ("input", s.input.is_some() && !matches!(kind, StepKind::Agent | StepKind::Launch)),
+            ("input", s.input.is_some() && !matches!(kind, StepKind::Agent | StepKind::Launch | StepKind::Script)),
             ("output", s.output.is_some() && kind != StepKind::Agent),
             ("findings", s.findings && kind != StepKind::Agent),
             ("onReject", s.on_reject.is_some() && kind != StepKind::Approval),
@@ -890,6 +957,7 @@ impl Checker<'_> {
             ticket: None,
             switch: None,
             cases: Vec::new(),
+            script: None,
         };
         let mut gives: Option<Vec<String>> = None;
         match kind {
@@ -1066,6 +1134,33 @@ impl Checker<'_> {
                 }
                 step.launch = Some(target.to_string());
                 step.ticket = s.ticket.clone().filter(|t| !t.trim().is_empty());
+            }
+            StepKind::Script => {
+                let script = s.script.clone().unwrap_or_default();
+                if script.run.trim().is_empty() {
+                    return Err(format!("Step `{id}`: the script's `run` is empty"));
+                }
+                // Templates go in `env` and `input`, never in the text itself (see `Script`)
+                if looks_like_template(&script.run, &vis.items) {
+                    return Err(format!(
+                        "Step `{id}`: `run` can't hold `{{{{ … }}}}`: pass the value in `env` and read it as a variable, or in `input` on stdin"
+                    ));
+                }
+                let minutes = script.minutes.unwrap_or(SCRIPT_MINUTES);
+                if minutes == 0 || minutes > MAX_SCRIPT_MINUTES {
+                    return Err(format!("Step `{id}`: `minutes` is from 1 to {MAX_SCRIPT_MINUTES}"));
+                }
+                for (name, value) in &script.env {
+                    if !valid_env_name(name) {
+                        return Err(format!("Step `{id}`: `{name}` isn't a variable name (letters, digits and _, not first a digit)"));
+                    }
+                    vis.check_template(value, &at(&format!("env {name}")))?;
+                }
+                if let Some(t) = &s.input {
+                    vis.check_template(t, &at("input"))?;
+                }
+                step.script = Some(script);
+                gives = Some(SCRIPT_OUTPUT.iter().map(|f| f.to_string()).collect());
             }
             StepKind::ForEach => {
                 vis.check(s.for_each.as_deref().unwrap_or_default(), &at("forEach"))?;
@@ -1251,6 +1346,29 @@ mod tests {
 
     fn err(yaml: &str) -> String {
         parse("t", "t.yaml", yaml, &shared()).unwrap_err()
+    }
+
+    #[test]
+    fn a_script_step_is_checked_and_written_back_as_it_was() {
+        let yaml = "name: x\nsteps:\n- id: a\n  agent: planner\n  output: { branch: text }\n- id: check\n  script:\n    shell: python\n    run: |\n      import os\n      print(f\"{{{os.environ['B']}}}\")\n    minutes: 3\n    env: { B: '{{ steps.a.output.branch }}' }\n  input: steps.a.output\n- id: after\n  agent: planner\n  input: '{{ steps.check.output.exit_code }} {{ steps.check.output.stderr }}'\n";
+        let w = parse("t", "t.yaml", yaml, &shared()).unwrap();
+        let s = &w.steps[1];
+        assert_eq!(s.kind, StepKind::Script);
+        let script = s.script.clone().unwrap();
+        assert_eq!((script.shell, script.minutes, script.env["B"].as_str()), (Shell::Python, Some(3), "{{ steps.a.output.branch }}"));
+        let back = s.to_file();
+        assert_eq!(back.script, Some(Script { run: script.run.trim_end().to_string(), ..script }));
+        assert_eq!(back.input.as_deref(), Some("steps.a.output"));
+
+        let step = |script: &str| format!("name: x\nsteps:\n- id: a\n  agent: planner\n- id: s\n  script: {script}\n");
+        assert!(err(&step("{ run: 'echo {{ steps.a.output }}' }")).contains("pass the value in `env`"));
+        assert!(err(&step("{ run: '' }")).contains("`run` is empty"));
+        assert!(err(&step("{ run: ls, minutes: 0 }")).contains("`minutes` is from 1"));
+        assert!(err(&step("{ run: ls, env: { 1X: a } }")).contains("isn't a variable name"));
+        assert!(err(&step("{ run: ls, env: { X: '{{ steps.ghost.output }}' } }")).contains("no earlier step `ghost`"));
+        assert!(err(&step("{ run: ls, shell: ruby }")).contains("unknown variant"));
+        assert!(err(&format!("{}  instructions: hi\n", step("{ run: ls }"))).contains("`instructions` doesn't belong"));
+        assert!(err("name: x\nsteps:\n- id: s\n  script: { run: ls }\n- id: b\n  agent: planner\n  input: '{{ steps.s.output.code }}'\n").contains("no field `code`"));
     }
 
     #[test]

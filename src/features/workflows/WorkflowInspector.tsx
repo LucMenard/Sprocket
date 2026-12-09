@@ -2,7 +2,7 @@ import { Plus, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { KindIcon } from '@/components/FlowGraph'
 import { edgeKey, KINDS, type Flow, type FlowEdge, type FlowKind } from '@/lib/flow'
-import type { ActionKind, AgentType, OutputType, WorkflowDraft, WorkflowStep } from '@/lib/api'
+import type { ActionKind, AgentType, OutputType, StepScript, WorkflowDraft, WorkflowStep } from '@/lib/api'
 import { findPlace, readable } from '@/lib/steps'
 import { TriggersPanel } from './TriggersPanel'
 import type { WorkflowEditing } from './useWorkflowDraft'
@@ -21,6 +21,8 @@ function Field({ label, htmlFor, help, children }: { label: string; htmlFor?: st
 
 const output = (id: string) => `steps.${id}.output`
 const TYPES: OutputType[] = ['text', 'number', 'yes/no', 'list']
+/** What a script step gives: `steps.<id>.output.exit_code` and so on */
+const SCRIPT_OUTPUT = ['exit_code', 'stdout', 'stderr']
 const ACTIONS: { id: ActionKind; label: string; to?: string }[] = [
   { id: 'comment', label: 'Comment on the ticket' },
   { id: 'status', label: 'Move the ticket to a status', to: 'Status' },
@@ -234,10 +236,20 @@ export function WorkflowInspector({
   const vis = step ? readable(draft.steps, step.id) : { steps: [], items: [] }
   const sources = vis.steps.filter((s) => s.kind !== 'condition')
   const refs = [
-    ...sources.flatMap((s) => (s.kind === 'agent' && s.output.length ? s.output.map((f) => `${output(s.id)}.${f.name}`) : [output(s.id)])),
+    ...sources.flatMap((s) =>
+      s.kind === 'script'
+        ? SCRIPT_OUTPUT.map((f) => `${output(s.id)}.${f}`)
+        : s.kind === 'agent' && s.output.length
+          ? s.output.map((f) => `${output(s.id)}.${f.name}`)
+          : [output(s.id)],
+    ),
     ...vis.items,
   ]
   const set = (change: Partial<WorkflowStep>) => step && editing.setStep(step.id, change)
+  const script: StepScript = step?.script ?? { shell: 'bash', run: '', minutes: null, env: {} }
+  const setScript = (change: Partial<StepScript>) => set({ script: { ...script, ...change } })
+  const envRows = Object.entries(script.env ?? {})
+  const setEnv = (rows: [string, string][]) => setScript({ env: Object.fromEntries(rows) })
   const addInside = (branch: 'then' | 'else' | 'steps') => {
     if (!step) return
     const id = editing.addStep(agents[0] ? 'agent' : 'approval', { parent: step.id, branch, index: step[branch].length }, agents[0]?.id ?? null)
@@ -540,6 +552,97 @@ export function WorkflowInspector({
                   </div>
                 ))}
               </div>
+            </>
+          )}
+
+          {step.kind === 'script' && (
+            <>
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-1.5 ct-label">Runs with</legend>
+                <div role="group" aria-label="Runs with" className="flex gap-1.5">
+                  {(
+                    [
+                      ['bash', 'Bash'],
+                      ['python', 'Python'],
+                    ] as const
+                  ).map(([shell, label]) => (
+                    <button key={shell} type="button" className="ct-chip" aria-pressed={script.shell === shell} onClick={() => setScript({ shell })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <Field
+                label={script.shell === 'python' ? 'Script' : 'Command or script'}
+                htmlFor="n-script"
+                help={
+                  <>
+                    Runs in the run's folder{script.shell === 'bash' ? ', in Git Bash' : ''}, as written: {'{{ … }}'} isn't filled in here. Pass values as
+                    variables below and read them as {script.shell === 'python' ? "os.environ['NAME']" : '"$NAME"'}.
+                  </>
+                }
+              >
+                <textarea
+                  id="n-script"
+                  rows={6}
+                  spellCheck={false}
+                  className="ct-input h-auto py-2.5 leading-normal ct-mono text-[13px]"
+                  value={script.run}
+                  onChange={(e) => setScript({ run: e.target.value })}
+                />
+              </Field>
+              <div className="flex flex-col gap-2">
+                <span className="ct-label">Variables</span>
+                {envRows.map(([name, value], i) => (
+                  <div key={i} className="flex gap-1.5">
+                    <input
+                      aria-label="Variable name"
+                      className="ct-input h-9 w-32 ct-mono"
+                      value={name}
+                      onChange={(e) => setEnv(envRows.map((r, j) => (j === i ? [e.target.value.replace(/[^A-Za-z0-9_]/g, '_'), r[1]] : r)))}
+                    />
+                    <input
+                      aria-label={`Value of ${name}`}
+                      className="ct-input h-9 flex-1 ct-mono"
+                      placeholder="{{ steps.plan.output }}"
+                      value={value}
+                      onChange={(e) => setEnv(envRows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))}
+                    />
+                    <button type="button" className="ct-btn ct-btn-ghost h-9 px-2" aria-label={`Remove ${name}`} onClick={() => setEnv(envRows.filter((_, j) => j !== i))}>
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="ct-btn ct-btn-sm self-start"
+                  onClick={() => {
+                    let n = envRows.length + 1
+                    while (envRows.some(([k]) => k === `VALUE_${n}`)) n++
+                    setEnv([...envRows, [`VALUE_${n}`, '']])
+                  }}
+                >
+                  <Plus className="size-3.5" /> Add a variable
+                </button>
+              </div>
+              <Field label="Standard input" htmlFor="n-stdin" help={<>Optional. What the script reads on stdin; use {'{{ … }}'} to put in what this step can read.</>}>
+                <textarea id="n-stdin" rows={2} className="ct-input h-auto py-2.5 leading-normal ct-mono text-[13px]" value={step.input ?? ''} onChange={(e) => set({ input: e.target.value || null })} />
+              </Field>
+              <Field label="Time limit, in minutes" htmlFor="n-minutes" help="Past it the script is stopped and the step fails.">
+                <input
+                  id="n-minutes"
+                  type="number"
+                  min={1}
+                  max={240}
+                  className="ct-input w-28"
+                  value={script.minutes ?? 10}
+                  onChange={(e) => setScript({ minutes: Number(e.target.value) || null })}
+                />
+              </Field>
+              <p className="text-xs text-ct-text-3">
+                Later steps read {output(step.id)}.exit_code, .stdout and .stderr. A non-zero exit code doesn't fail the step: put a condition after it,
+                such as {output(step.id)}.exit_code == 0.
+              </p>
             </>
           )}
 

@@ -1,7 +1,7 @@
 import type { JobState, Point, RunState, WorkflowStep } from './api'
 import { allSteps } from './steps'
 
-export type FlowKind = 'trigger' | 'agent' | 'approval' | 'action' | 'condition' | 'forEach' | 'parallel' | 'team' | 'launch' | 'switch' | 'end'
+export type FlowKind = 'trigger' | 'agent' | 'approval' | 'action' | 'condition' | 'forEach' | 'parallel' | 'team' | 'launch' | 'switch' | 'script' | 'end'
 
 export interface FlowNode {
   id: string
@@ -118,6 +118,7 @@ export const KINDS: Record<FlowKind, { label: string; icon: string; help: string
   team: { label: 'Team', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-4-5.7', help: 'Agents working on one step together' },
   launch: { label: 'Launch a workflow', icon: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', help: 'Run another workflow on the ticket and wait for it' },
   switch: { label: 'Switch', icon: 'M5 12h5M10 12l4-6h5M10 12l4 6h5M10 12h9', help: 'Take one of several branches, by a value' },
+  script: { label: 'Script', icon: 'M4 5h16v14H4zM7 10l3 2-3 2M12 15h5', help: 'Run a command or a Bash or Python script' },
   parallel: { label: 'Parallel branches', icon: 'M6 3v18M6 8c0 4 12 3 12 8v5', help: 'Steps that run at the same time' },
   end: { label: 'End', icon: 'M5 21V4M5 4h11l-2 4 2 4H5', help: 'Finish the run' },
 }
@@ -309,5 +310,9 @@ export function designSub(s: WorkflowStep): string {
       return `${s.switch ?? ''} · ${s.cases.length} case${s.cases.length === 1 ? '' : 's'}${s.else.length ? ' + default' : ''}`
     case 'launch':
       return `Runs ${s.launch ?? '(no workflow)'}${s.ticket ? ` on ${s.ticket}` : ''} and waits`
+    case 'script': {
+      const first = (s.script?.run ?? '').split('\n').find((l) => l.trim())?.trim() ?? ''
+      return `${s.script?.shell === 'python' ? 'Python' : 'Bash'} · ${first || 'nothing to run yet'}`
+    }
   }
 }

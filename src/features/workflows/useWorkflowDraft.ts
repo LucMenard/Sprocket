@@ -57,6 +57,11 @@ export function draftProblems(d: WorkflowDraft): string[] {
     if (s.kind === 'forEach' && !s.steps.length) out.push(`The loop ${s.id} has no steps.`)
     if ((s.kind === 'agent' || s.kind === 'action') && !s.agent) out.push(`${s.id} has no agent type.`)
     if (s.kind === 'launch' && !s.launch) out.push(`${s.id} has no workflow to launch.`)
+    if (s.kind === 'script') {
+      if (!s.script?.run.trim()) out.push(`The script ${s.id} has nothing to run.`)
+      if (/\{\{\s*(steps|request|pr)\b/.test(s.script?.run ?? '')) out.push(`The script ${s.id} has {{ … }} in its text: pass the value as a variable instead.`)
+      for (const name of Object.keys(s.script?.env ?? {})) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) out.push(`The script ${s.id}: "${name}" isn't a variable name.`)
+    }
     if (s.kind === 'switch') {
       if (!s.cases.length) out.push(`The switch ${s.id} has no case.`)
       const names = s.cases.map((c) => c.trim().toLowerCase())
@@ -89,7 +94,7 @@ function freeId(d: WorkflowDraft, base: string, taken: string[] = []) {
   return id
 }
 
-const BASE: Record<StepKind, string> = { agent: 'work', approval: 'approve', action: 'tell', condition: 'check', forEach: 'each', parallel: 'together', team: 'team', launch: 'launch', switch: 'route' }
+const BASE: Record<StepKind, string> = { agent: 'work', approval: 'approve', action: 'tell', condition: 'check', forEach: 'each', parallel: 'together', team: 'team', launch: 'launch', switch: 'route', script: 'script' }
 
 /** `steps.old.` → `steps.new.` in a text */
 const renameIn = (text: string | null | undefined, from: string, to: string) =>
@@ -403,6 +408,8 @@ export function useWorkflowDraft(saved: Workflow | undefined) {
           case 'condition':
             step.if = source ? `steps.${source.id}.output` : 'true'
             step.then = [work()]
+            // Right after a script: did it succeed?
+            if (previous?.kind === 'script') step.if = `steps.${previous.id}.output.exit_code == 0`
             break
           case 'switch': {
             // On a text field of the step before, when it has one

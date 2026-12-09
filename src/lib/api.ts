@@ -106,7 +106,7 @@ export interface Point {
   y: number
 }
 
-export type StepKind = 'agent' | 'approval' | 'action' | 'condition' | 'forEach' | 'parallel' | 'team' | 'launch' | 'switch'
+export type StepKind = 'agent' | 'approval' | 'action' | 'condition' | 'forEach' | 'parallel' | 'team' | 'launch' | 'switch' | 'script'
 export type OutputType = 'text' | 'number' | 'yes/no' | 'list'
 export type ActionKind = 'comment' | 'status' | 'slack' | 'other'
 
@@ -156,6 +156,20 @@ export interface WorkflowStep {
   /** A switch's expression: its value picks the case of that name (in `branches`, same order), else `else` (the default) */
   switch: string | null
   cases: string[]
+  /** A script step's shell and text; `input` goes to its stdin. Gives `exit_code`, `stdout` and `stderr` */
+  script?: StepScript | null
+}
+
+export type Shell = 'bash' | 'python'
+
+export interface StepScript {
+  shell: Shell
+  /** Run as written: values from the run reach it through `env` and stdin, never in the text */
+  run: string
+  /** Stopped and failed after this long; 10 when null */
+  minutes?: number | null
+  /** Environment variables, each a template (`{{ steps.plan.output.branch }}`) */
+  env?: Record<string, string>
 }
 
 export interface TeamLimits {
@@ -310,7 +324,7 @@ export interface Job {
   id: string
   stepId: string
   /** `ask`: another agent type answering a question a step asked (its `parentJob`) */
-  kind: 'agent' | 'approval' | 'action' | 'condition' | 'loop' | 'ask' | 'team' | 'member' | 'launch' | 'switch' | 'chat'
+  kind: 'agent' | 'approval' | 'action' | 'condition' | 'loop' | 'ask' | 'team' | 'member' | 'launch' | 'switch' | 'script' | 'chat'
   /** `""` in the workflow itself; `each[2]/` for the third item of the loop `each` */
   scope: string
   /** Redone since (after a rejection or a retry): history only */
