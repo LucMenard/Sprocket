@@ -1,7 +1,0 @@
-name: Investigate infrastructure
-description: Answers a question about scloud infrastructure on the ticket (a reboot, downtime, an alert, grid state, drift, which command ran when) without changing anything.
-forRequests: true
-steps:
-- id: investigate
-  agent: ops-investigator
-  instructions: Read the ticket and the request, then answer it. Read only; change nothing. End with what you found, how you know, and what you could not establish.
