@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprocket: Claude agent workflows on your Jira tickets</title>
+<meta name="description" content="Sprocket is a Windows app that runs Claude agent workflows on Jira tickets and pull requests, on your own computer, with your approval where it matters.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family: "Geist"; src: url("fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root {
+    --bg: #fbf8f4; --fg: #231810; --muted: #6f5f53; --card: #ffffff; --line: #e8ddd2; --soft: #f2ebe3;
+    --accent: #d9531c; --accent-fg: #fff6ee; --code: #231810; --code-fg: #fbe9db;
+    --shadow: 0 30px 70px -30px rgba(60, 30, 10, .35), 0 8px 20px -10px rgba(60, 30, 10, .18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #140e0a; --fg: #f6e8dc; --muted: #b3a090; --card: #1d140e; --line: #33251b; --soft: #231910;
+      --accent: #ef7438; --accent-fg: #1a0f08; --code: #0d0805; --shadow: 0 30px 70px -30px #000, 0 8px 20px -10px #000; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.65 "Geist", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); }
+  code, pre, .mono { font-family: "Geist Mono", ui-monospace, Consolas, monospace; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--fg); text-decoration: none; }
+  .brand img { width: 28px; height: 28px; }
+  .nav nav a { margin-left: 22px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  .nav nav a:hover { color: var(--accent); }
+
+  .hero { text-align: center; padding: 72px 0 24px; }
+  .eyebrow { font-family: "Geist Mono", monospace; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0 0 18px; }
+  h1 { font-size: clamp(44px, 8vw, 84px); line-height: 1; margin: 0 0 22px; letter-spacing: -0.04em; font-weight: 700; }
+  .lead { font-size: 21px; color: var(--muted); max-width: 640px; margin: 0 auto 30px; }
+  .btn { display: inline-block; padding: 13px 24px; border-radius: 12px; font-weight: 600; text-decoration: none; font-size: 16px; }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .btn.ghost { border: 1px solid var(--line); color: var(--fg); background: var(--card); margin-left: 8px; }
+  .meta { margin-top: 16px; font-size: 14px; color: var(--muted); }
+
+  .shots { margin: 48px auto 0; max-width: 1040px; }
+  .tabs { display: flex; justify-content: center; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; }
+  .tabs button { font: inherit; font-size: 15px; border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 7px 16px; border-radius: 999px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .frame { border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); border: 1px solid var(--line); background: var(--card); }
+  .frame img { display: block; width: 100%; height: auto; }
+  .caption { margin: 14px 0 0; font-size: 14px; color: var(--muted); text-align: center; }
+  .shots figure { margin: 0; } .shots figure[hidden] { display: none; }
+
+  section { padding: 72px 0; }
+  .label { font-family: "Geist Mono", monospace; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h2 { font-size: clamp(30px, 4.5vw, 44px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.03em; }
+  .feature { display: grid; gap: 40px; grid-template-columns: 1fr; align-items: center; }
+  @media (min-width: 900px) {
+    .feature { grid-template-columns: 5fr 7fr; }
+    .feature.flip { grid-template-columns: 7fr 5fr; } .feature.flip .copy { order: 2; }
+  }
+  .copy p { color: var(--muted); margin: 0 0 14px; }
+  .copy ul { color: var(--muted); padding-left: 20px; margin: 0; } .copy li { margin-bottom: 6px; }
+  .band { background: var(--soft); border-block: 1px solid var(--line); }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); margin-top: 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .card .tag { font-family: "Geist Mono", monospace; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  .card h3 { margin: 6px 0 6px; font-size: 18px; letter-spacing: -0.01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  code { background: var(--soft); padding: 1px 6px; border-radius: 6px; font-size: .9em; }
+  pre { background: var(--code); color: var(--code-fg); padding: 20px; border-radius: 14px; overflow-x: auto; font-size: 14px; line-height: 1.55; margin: 0; }
+  pre code { background: none; padding: 0; }
+
+  ol.steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 28px 0 28px; }
+  ol.steps li { counter-increment: s; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; color: var(--muted); }
+  ol.steps li::before { content: counter(s); display: block; font-family: "Geist Mono", monospace; color: var(--accent); font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  ol.steps strong { color: var(--fg); display: block; font-size: 18px; margin-bottom: 4px; }
+  .center { text-align: center; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+  th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { width: 24%; font-weight: 600; } td { color: var(--muted); }
+
+  details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  summary { cursor: pointer; font-weight: 600; font-size: 18px; }
+  details p { color: var(--muted); margin: 10px 0 0; }
+
+  .releases { list-style: none; padding: 0; margin: 20px 0 0; }
+  .releases li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .releases span { color: var(--muted); font-size: 14px; }
+
+  footer { padding: 40px 0 64px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  footer ul { list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+  <a class="brand" href="#"><img src="logo.svg" alt="">Sprocket</a>
+  <nav>
+    <a href="#what">What it does</a>
+    <a href="#safe">Safety</a>
+    <a href="#start">Get started</a>
+    <a href="#releases">Releases</a>
+    <a href="https://github.com/lmenard-chaps/Sprocket">GitHub</a>
+  </nav>
+</div></header>
+
+<main>
+<div class="wrap hero">
+  <p class="eyebrow">Claude agents · Windows · Open source</p>
+  <h1>Let agents do the legwork.</h1>
+  <p class="lead">Sprocket is a Windows app that runs Claude agent workflows on your Jira tickets and pull requests. It runs on your computer and stops for your approval where it matters.</p>
+  <a id="download" class="btn primary" href="https://github.com/lmenard-chaps/Sprocket/releases/latest">Download for Windows</a>
+  <a class="btn ghost" href="https://github.com/lmenard-chaps/Sprocket">View the source</a>
+  <div class="meta" id="version">Free, MIT-licensed. Windows 10 and 11. Needs Claude Code, signed in.</div>
+
+  <div class="shots">
+    <div class="tabs" role="tablist" aria-label="Screens">
+      <button role="tab" aria-selected="true" data-shot="overview">Overview</button>
+      <button role="tab" aria-selected="false" data-shot="runs">Runs</button>
+      <button role="tab" aria-selected="false" data-shot="workflows">Workflows</button>
+      <button role="tab" aria-selected="false" data-shot="agents">Agents</button>
+      <button role="tab" aria-selected="false" data-shot="connect">Connect</button>
+    </div>
+    <figure data-shot="overview"><div class="frame"><picture><source srcset="img/overview-dark.png" media="(prefers-color-scheme: dark)"><img src="img/overview-light.png" alt="Sprocket's Overview: counts, what waits on you, runs in progress and recent activity" width="2160" height="1350"></picture></div><figcaption class="caption">Overview: what waits on you, what runs now, the latest events.</figcaption></figure>
+    <figure data-shot="runs" hidden><div class="frame"><picture><source srcset="img/runs-dark.png" media="(prefers-color-scheme: dark)"><img src="img/runs-light.png" alt="A run waiting for approval, with its steps, jobs and activity" width="2160" height="1350" loading="lazy"></picture></div><figcaption class="caption">Runs: a run stopped at an approval step, with its stages and jobs.</figcaption></figure>
+    <figure data-shot="workflows" hidden><div class="frame"><picture><source srcset="img/workflows-dark.png" media="(prefers-color-scheme: dark)"><img src="img/workflows-light.png" alt="The workflow editor: a graph of steps with an inspector" width="2160" height="1350" loading="lazy"></picture></div><figcaption class="caption">Workflows: a graph editor, with each step set in the inspector.</figcaption></figure>
+    <figure data-shot="agents" hidden><div class="frame"><picture><source srcset="img/agents-dark.png" media="(prefers-color-scheme: dark)"><img src="img/agents-light.png" alt="Agent types as cards: planner, builder, fixer, reviewers" width="2160" height="1350" loading="lazy"></picture></div><figcaption class="caption">Agents: the shared roles, with their model, tools and what they are doing.</figcaption></figure>
+    <figure data-shot="connect" hidden><div class="frame"><picture><source srcset="img/connect-dark.png" media="(prefers-color-scheme: dark)"><img src="img/connect-light.png" alt="Connect: Tracket, MCP servers, triggers and the local API" width="2160" height="1350" loading="lazy"></picture></div><figcaption class="caption">Connect: Tracket, the agents' MCP servers, triggers and the local API.</figcaption></figure>
+    <p class="caption">Screenshots of Sprocket with made-up tickets.</p>
+  </div>
+</div>
+
+<section id="what"><div class="wrap">
+  <div class="feature">
+    <div class="copy">
+      <p class="label">Workflows</p>
+      <h2>Your process, in a file.</h2>
+      <p>A workflow is a YAML file you can read, review and keep in git. Plan, ask for approval, fix, open a pull request, review, fix what blocks: each step is an agent, a condition, a loop, a script or an approval.</p>
+      <p>Examples ship for fixing a bug, building a feature, refining a ticket and reviewing a pull request.</p>
+    </div>
+<pre><code>name: Fix a bug
+steps:
+- id: plan
+  agent: planner
+  instructions: Read the ticket and the code
+    it concerns, then write a short plan.
+    Do not change any file.
+- id: approve
+  approval:
+    summary: steps.plan.output
+  onReject: plan
+- id: fix
+  agent: fixer
+  input: steps.plan.output
+  instructions: Fix the bug as planned, add a
+    test that fails without the fix, and run
+    the tests.</code></pre>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="feature flip">
+    <div class="copy">
+      <p class="label">Approvals</p>
+      <h2>You decide when it matters.</h2>
+      <p>An approval step waits for as long as it takes. Approve it, or reject it with a reason: the run goes back to an earlier step and the agent reads your reason.</p>
+      <p>Tool calls follow each agent's policy: never ask, ask before writes, or ask every time.</p>
+    </div>
+    <div class="frame"><picture><source srcset="img/runs-dark.png" media="(prefers-color-scheme: dark)"><img src="img/runs-light.png" alt="A run waiting for approval" width="2160" height="1350" loading="lazy"></picture></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="feature">
+    <div class="copy">
+      <p class="label">Editor</p>
+      <h2>Draw it, or write it.</h2>
+      <p>Edit a workflow as a graph: drag blocks, link them, set each one in the inspector. Conditions branch, loops repeat, parallel steps run side by side. Saving checks the workflow before it writes anything.</p>
+    </div>
+    <div class="frame"><picture><source srcset="img/workflows-dark.png" media="(prefers-color-scheme: dark)"><img src="img/workflows-light.png" alt="The workflow graph editor" width="2160" height="1350" loading="lazy"></picture></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="feature flip">
+    <div class="copy">
+      <p class="label">Agent types</p>
+      <h2>Roles that get better.</h2>
+      <p>A planner, a builder, a reviewer: each has a model, its tools, its MCP servers and instructions. Agents can work as a team on one step and ask each other questions.</p>
+      <p>For each role, Sprocket lists what went wrong in its latest runs and can propose edits to its instructions. Nothing is applied until you say so.</p>
+    </div>
+    <div class="frame"><picture><source srcset="img/agents-dark.png" media="(prefers-color-scheme: dark)"><img src="img/agents-light.png" alt="Agent types as cards" width="2160" height="1350" loading="lazy"></picture></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <p class="label">What it handles</p>
+  <h2>Between a ticket and a merged change.</h2>
+  <div class="grid">
+    <div class="card"><span class="tag">Start</span><h3>From where you work</h3><p>Start a run from Tracket on a ticket, from LeafDiff on a pull request, with Run now, on a schedule, when another workflow ends, or through a webhook.</p></div>
+    <div class="card"><span class="tag">Run</span><h3>In the ticket's worktree</h3><p>Agents work in a git worktree named after the ticket, so your checkout stays clean and several tickets move at once.</p></div>
+    <div class="card"><span class="tag">Wait</span><h3>Questions come to you</h3><p>An agent that needs a decision waits, and a Windows notification tells you. Answer from the app, Tracket or LeafDiff.</p></div>
+    <div class="card"><span class="tag">Review</span><h3>Findings on the line</h3><p>Review steps report each problem with a severity, the file and line, and a suggested change. Two reviewers finding the same thing make one finding.</p></div>
+    <div class="card"><span class="tag">Resume</span><h3>Crash-proof runs</h3><p>Close the app mid-run and the jobs show as interrupted. Retry picks the agent's session up where it stopped.</p></div>
+    <div class="card"><span class="tag">Track</span><h3>Everything recorded</h3><p>Runs, steps, conversations, approvals and an activity log, in a local SQLite database. Costs are counted per run.</p></div>
+  </div>
+</div></section>
+
+<section id="safe" class="band"><div class="wrap">
+  <p class="label">Safety</p>
+  <h2>It all stays on your computer.</h2>
+  <table>
+    <tr><th>Where it runs</th><td>Agents run on your computer with your own Claude Code sign-in and MCP servers. Sprocket has no server.</td></tr>
+    <tr><th>Pull requests</th><td>Someone else's code: its <code>.claude/</code> settings, hooks and <code>CLAUDE.md</code> are not loaded, file changes wait for your approval, and a shell command that does more than read is judged against rules you can edit.</td></tr>
+    <tr><th>Agent output</th><td>Findings and suggested changes are untrusted text and are never applied by themselves.</td></tr>
+    <tr><th>Scripts</th><td>Script steps get run values through environment variables and stdin only, never spliced into the command.</td></tr>
+    <tr><th>Local API</th><td>Listens on <code>127.0.0.1</code> only, with a token kept in Windows Credential Manager.</td></tr>
+    <tr><th>Updates</th><td>Every release is signed. Installed apps accept only updates signed by the project's key.</td></tr>
+  </table>
+</div></section>
+
+<section id="start"><div class="wrap center">
+  <p class="label">Get started</p>
+  <h2>Ready in three steps.</h2>
+  <ol class="steps" style="text-align:left">
+    <li><strong>Install Claude Code</strong>Sign in, and check that <code>claude --version</code> works.</li>
+    <li><strong>Download and install</strong>Run the installer from the latest release.</li>
+    <li><strong>Open Sprocket</strong>The example workflows are there on first start. Closing the window keeps runs going in the tray.</li>
+  </ol>
+  <a id="download2" class="btn primary" href="https://github.com/lmenard-chaps/Sprocket/releases/latest">Download for Windows</a>
+  <a class="btn ghost" href="https://github.com/lmenard-chaps/Sprocket#readme">Read the README</a>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <p class="label">Questions</p>
+  <h2>Good to know.</h2>
+  <details><summary>Does it work on Mac or Linux?</summary><p>Not yet. Sprocket is Windows only for now.</p></details>
+  <details><summary>Do I need Tracket or LeafDiff?</summary><p>No. You can start runs from Sprocket itself. Tracket (Jira) and LeafDiff (pull requests) are companions that start runs and show their state.</p></details>
+  <details><summary>What does it cost?</summary><p>Sprocket is free. The agents use your Claude Code sign-in, so their usage counts against your own plan. You can set a budget per run, and per agent type.</p></details>
+  <details><summary>How does it update?</summary><p>Installed apps read a signed update feed from the latest release, and a band under the header offers to install it. Running agents are stopped first, and their runs can be retried.</p></details>
+  <details><summary>Where is my data?</summary><p>In <code>%APPDATA%\com.sprocket.app</code>: the workflows and agent types as files, and a SQLite database of runs.</p></details>
+</div></section>
+
+<section id="releases"><div class="wrap">
+  <p class="label">Releases</p>
+  <h2>What's new.</h2>
+  <ul class="releases" id="release-list"><li>Loading…</li></ul>
+  <p><a href="https://github.com/lmenard-chaps/Sprocket/releases">All releases and notes on GitHub</a></p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <ul>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket">Source code</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/releases">Releases</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/issues/new/choose">Report a problem</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/docs/REFERENCE.md">Reference</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/LICENSE">MIT license</a></li>
+  </ul>
+  <p>This page sets no cookies and runs no analytics. It asks GitHub only for the list of releases.</p>
+  <p>© 2026 Luc Menard. Set in Geist and Geist Mono (SIL Open Font License).</p>
+</div></footer>
+
+<script>
+(function () {
+  var tabs = document.querySelectorAll('.tabs button'), figs = document.querySelectorAll('.shots figure');
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      tabs.forEach(function (x) { x.setAttribute('aria-selected', x === t ? 'true' : 'false'); });
+      figs.forEach(function (f) { f.hidden = f.getAttribute('data-shot') !== t.getAttribute('data-shot'); });
+    });
+  });
+
+  var api = 'https://api.github.com/repos/lmenard-chaps/Sprocket/releases?per_page=8';
+  fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (list) {
+      list = list.filter(function (r) { return !r.draft && !r.prerelease; });
+      if (!list.length) throw new Error('none');
+      var latest = list[0];
+      var exe = (latest.assets || []).filter(function (a) { return /setup\.exe$/.test(a.name); })[0];
+      if (exe) {
+        document.getElementById('download').href = exe.browser_download_url;
+        document.getElementById('download2').href = exe.browser_download_url;
+      }
+      document.getElementById('version').textContent =
+        'Version ' + latest.tag_name.replace(/^v/, '') + ' · Free, MIT-licensed. Windows 10 and 11. Needs Claude Code, signed in.';
+      var ul = document.getElementById('release-list');
+      ul.textContent = '';
+      list.forEach(function (r) {
+        var li = document.createElement('li'), a = document.createElement('a'), s = document.createElement('span');
+        a.href = r.html_url; a.textContent = r.name || r.tag_name;
+        s.textContent = new Date(r.published_at).toLocaleDateString();
+        li.appendChild(a); li.appendChild(s); ul.appendChild(li);
+      });
+    })
+    .catch(function () {
+      document.getElementById('release-list').innerHTML =
+        '<li><a href="https://github.com/lmenard-chaps/Sprocket/releases">See the releases on GitHub</a></li>';
+    });
+})();
+</script>
+</body>
+</html>

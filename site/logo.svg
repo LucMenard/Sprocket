@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Sprocket: the agents that turn the work</title>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="15" fill="#E15F28"/>
+  <path d="M27.35 13.58 L27.78 8.37 L36.22 8.37 L36.65 13.58 L41.74 15.68 L45.72 12.31 L51.69 18.28 L48.32 22.26 L50.42 27.35 L55.63 27.78 L55.63 36.22 L50.42 36.65 L48.32 41.74 L51.69 45.72 L45.72 51.69 L41.74 48.32 L36.65 50.42 L36.22 55.63 L27.78 55.63 L27.35 50.42 L22.26 48.32 L18.28 51.69 L12.31 45.72 L15.68 41.74 L13.58 36.65 L8.37 36.22 L8.37 27.78 L13.58 27.35 L15.68 22.26 L12.31 18.28 L18.28 12.31 L22.26 15.68 Z" fill="none" stroke="#FFF6EE" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M32 24 L24.5 38.5 H39.5 L32 24" fill="none" stroke="#FFF6EE" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="32" cy="24" r="4.2" fill="#2B1A10"/>
+  <circle cx="24.5" cy="38.5" r="4.2" fill="#FFF6EE"/>
+  <circle cx="39.5" cy="38.5" r="4.2" fill="#FFF6EE"/>
+</svg>
