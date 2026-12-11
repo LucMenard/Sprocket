@@ -1,7 +1,7 @@
 # Sprocket
 
-[![Latest release](https://img.shields.io/github/v/release/LucMenard/Sprocket)](https://github.com/LucMenard/Sprocket/releases/latest)
-[![CI](https://github.com/LucMenard/Sprocket/actions/workflows/ci.yml/badge.svg)](https://github.com/LucMenard/Sprocket/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/lmenard-chaps/Sprocket)](https://github.com/lmenard-chaps/Sprocket/releases/latest)
+[![CI](https://github.com/lmenard-chaps/Sprocket/actions/workflows/ci.yml/badge.svg)](https://github.com/lmenard-chaps/Sprocket/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Sprocket runs Claude agent workflows on your Jira tickets, from your own computer.**
@@ -10,7 +10,7 @@ You describe a workflow in a YAML file: plan, get approval, fix, open a pull req
 runs it on a ticket. Agents work in the ticket's git worktree, you approve what matters, and everything they do is
 recorded.
 
-Website: <https://lucmenard.github.io/Sprocket/> · Windows only for now.
+Website: <https://lmenard-chaps.github.io/Sprocket/> · Windows only for now.
 
 ![Sprocket's Overview: what waits on you, what runs now, the latest events](site/img/overview-light.png)
 
@@ -30,7 +30,7 @@ Website: <https://lucmenard.github.io/Sprocket/> · Windows only for now.
 ## Install
 
 1. Install [Claude Code](https://claude.com/claude-code) and sign in (`claude --version` should work).
-2. Download the **Sprocket_<version>_x64-setup.exe** installer from the [latest release](https://github.com/LucMenard/Sprocket/releases/latest) and run it.
+2. Download the **Sprocket_<version>_x64-setup.exe** installer from the [latest release](https://github.com/lmenard-chaps/Sprocket/releases/latest) and run it.
 3. Open Sprocket. It keeps running in the tray when you close the window.
 
 Installed apps update themselves: a band under the header offers each new version.

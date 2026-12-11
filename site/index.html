@@ -102,7 +102,7 @@
     <a href="#safe">Safety</a>
     <a href="#start">Get started</a>
     <a href="#releases">Releases</a>
-    <a href="https://github.com/LucMenard/Sprocket">GitHub</a>
+    <a href="https://github.com/lmenard-chaps/Sprocket">GitHub</a>
   </nav>
 </div></header>
 
@@ -111,8 +111,8 @@
   <p class="eyebrow">Claude agents · Windows · Open source</p>
   <h1>Let agents do the legwork.</h1>
   <p class="lead">Sprocket is a Windows app that runs Claude agent workflows on your Jira tickets and pull requests. It runs on your computer and stops for your approval where it matters.</p>
-  <a id="download" class="btn primary" href="https://github.com/LucMenard/Sprocket/releases/latest">Download for Windows</a>
-  <a class="btn ghost" href="https://github.com/LucMenard/Sprocket">View the source</a>
+  <a id="download" class="btn primary" href="https://github.com/lmenard-chaps/Sprocket/releases/latest">Download for Windows</a>
+  <a class="btn ghost" href="https://github.com/lmenard-chaps/Sprocket">View the source</a>
   <div class="meta" id="version">Free, MIT-licensed. Windows 10 and 11. Needs Claude Code, signed in.</div>
 
   <div class="shots">
@@ -229,8 +229,8 @@ steps:
     <li><strong>Download and install</strong>Run the installer from the latest release.</li>
     <li><strong>Open Sprocket</strong>The example workflows are there on first start. Closing the window keeps runs going in the tray.</li>
   </ol>
-  <a id="download2" class="btn primary" href="https://github.com/LucMenard/Sprocket/releases/latest">Download for Windows</a>
-  <a class="btn ghost" href="https://github.com/LucMenard/Sprocket#readme">Read the README</a>
+  <a id="download2" class="btn primary" href="https://github.com/lmenard-chaps/Sprocket/releases/latest">Download for Windows</a>
+  <a class="btn ghost" href="https://github.com/lmenard-chaps/Sprocket#readme">Read the README</a>
 </div></section>
 
 <section class="band"><div class="wrap">
@@ -247,18 +247,18 @@ steps:
   <p class="label">Releases</p>
   <h2>What's new.</h2>
   <ul class="releases" id="release-list"><li>Loading…</li></ul>
-  <p><a href="https://github.com/LucMenard/Sprocket/releases">All releases and notes on GitHub</a></p>
+  <p><a href="https://github.com/lmenard-chaps/Sprocket/releases">All releases and notes on GitHub</a></p>
 </div></section>
 </main>
 
 <footer><div class="wrap">
   <ul>
-    <li><a href="https://github.com/LucMenard/Sprocket">Source code</a></li>
-    <li><a href="https://github.com/LucMenard/Sprocket/releases">Releases</a></li>
-    <li><a href="https://github.com/LucMenard/Sprocket/issues/new/choose">Report a problem</a></li>
-    <li><a href="https://github.com/LucMenard/Sprocket/blob/main/docs/REFERENCE.md">Reference</a></li>
-    <li><a href="https://github.com/LucMenard/Sprocket/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
-    <li><a href="https://github.com/LucMenard/Sprocket/blob/main/LICENSE">MIT license</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket">Source code</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/releases">Releases</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/issues/new/choose">Report a problem</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/docs/REFERENCE.md">Reference</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+    <li><a href="https://github.com/lmenard-chaps/Sprocket/blob/main/LICENSE">MIT license</a></li>
   </ul>
   <p>This page sets no cookies and runs no analytics. It asks GitHub only for the list of releases.</p>
   <p>© 2026 Luc Menard. Set in Geist and Geist Mono (SIL Open Font License).</p>
@@ -274,7 +274,7 @@ steps:
     });
   });
 
-  var api = 'https://api.github.com/repos/LucMenard/Sprocket/releases?per_page=8';
+  var api = 'https://api.github.com/repos/lmenard-chaps/Sprocket/releases?per_page=8';
   fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(function (list) {
@@ -299,7 +299,7 @@ steps:
     })
     .catch(function () {
       document.getElementById('release-list').innerHTML =
-        '<li><a href="https://github.com/LucMenard/Sprocket/releases">See the releases on GitHub</a></li>';
+        '<li><a href="https://github.com/lmenard-chaps/Sprocket/releases">See the releases on GitHub</a></li>';
     });
 })();
 </script>
