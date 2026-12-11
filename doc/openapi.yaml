@@ -1,0 +1,1508 @@
+openapi: 3.1.0
+info:
+  title: Sprocket local API
+  version: "1"
+  summary: The HTTP API that Tracket and LeafDiff use to start and follow Sprocket's runs.
+  description: |
+    Sprocket serves this API on `127.0.0.1` only (see `src-tauri/src/api.rs`). The port is 47821, or
+    `SPROCKET_PORT` when that is set, so a development build can run next to an installed one. If the port is
+    taken, Sprocket reports it in its UI and keeps running without the API.
+
+    This spec describes what the code does (axum 0.8 handlers in `api.rs`, types in `src-tauri/src/engine/`).
+    Lines marked `TODO` could not be pinned down from the code alone.
+
+    **Authentication.** Every route, `/v1/health` included, needs `Authorization: Bearer <token>`. Sprocket
+    creates the token on first start (32 random bytes, written as 64 hex characters) and keeps it in the system
+    keychain (service `sprocket`, user `api-token`). The user copies it into the calling app. A missing or wrong
+    token gets 401.
+
+    **Refused apps.** In Settings › Local API, the user can turn off Tracket or LeafDiff. The caller is recognised
+    by its `User-Agent`: `Tracket/…`, or `LeafDiff/…` / `Difflet/…`. A turned-off app gets 403 even with the
+    right token. Other user agents are never refused this way.
+
+    **Errors.** Errors raised by Sprocket's own code have a JSON body, `{error}` or `{error, kind}` (see
+    `Error`). The `kind` sets the status: `notFound` → 404, `invalid` → 400, `busy` and `conflict` → 409, any
+    other kind (`database`, `io`, `internal`, `keychain`…) → 500. A request that axum's extractors reject
+    before the handler runs gets a **plain-text** body instead:
+    - JSON body with a missing or wrong `Content-Type` → 415;
+    - JSON that doesn't parse → 400;
+    - JSON that parses but doesn't fit the type (a missing field, a wrong type, or an unknown field where the
+      type refuses them) → 422;
+    - a query string or path parameter that doesn't parse (`?offered=yes`, `?after=x`, a non-number rule id) → 400.
+
+    **Timestamps.** Timestamps are strings as SQLite stores them. Most are written as
+    `strftime('%Y-%m-%dT%H:%M:%fZ')` (UTC, milliseconds). TODO: check that every column uses that format.
+
+    Every call is also recorded (method, path, status, time) for Sprocket's Settings › Local API screen.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://127.0.0.1:47821
+    description: Default port; `SPROCKET_PORT` changes it
+security:
+  - bearerToken: []
+tags:
+  - name: health
+    description: Whether Sprocket is up and the token works
+  - name: workflows
+    description: The workflows a caller may start
+  - name: runs
+    description: Starting, listing, showing and cancelling runs, and posting to a run's board
+  - name: findings
+    description: What a run's reviewing steps reported
+  - name: jobs
+    description: One step's agent in a run, which can be retried, stopped, talked to or read
+  - name: questions
+    description: Quick read-only questions to an agent, outside any run
+  - name: approvals
+    description: Approval gates and agents' tool asks waiting for a decision, and the rules "always" remembered
+  - name: tickets
+    description: Each Jira ticket's latest run, summarised for Tracket
+  - name: events
+    description: Server-sent events, so a caller need not poll
+
+paths:
+  /v1/health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Check the version and the agent host's state
+      description: Behind the token like every route, so a 200 also tells the caller its token is valid.
+      responses:
+        "200":
+          description: Sprocket is up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+
+  /v1/workflows:
+    get:
+      tags: [workflows]
+      operationId: listWorkflows
+      summary: List workflows
+      description: |
+        With `for=pr`, the workflows offered on pull requests (LeafDiff); `offered` is then ignored. Without it,
+        every workflow, or with `offered=true` only those Tracket offers (`Workflow::offered_in_tracket`;
+        workflows that run requests count as offered).
+      parameters:
+        - name: offered
+          in: query
+          required: false
+          schema: { type: boolean }
+          description: "`true`: only the workflows offered in Tracket. Ignored when `for=pr`."
+        - name: for
+          in: query
+          required: false
+          schema: { type: string, enum: [pr] }
+          description: "`pr`: the workflows offered on pull requests. Any other value is a 400."
+      responses:
+        "200":
+          description: The workflows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workflows]
+                properties:
+                  workflows:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkflowSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500":
+          description: The workflows folder couldn't be read. The body is `{error}` only, with no `kind`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/workflows/{id}/start:
+    post:
+      tags: [workflows, runs]
+      operationId: startFromWebhook
+      summary: Start a workflow through its webhook trigger
+      description: |
+        Only works for a workflow that has a webhook trigger, and the run works in that trigger's folder, never in
+        one the caller names. `startedBy` is `Webhook`. With no `request`, the trigger's own request is used.
+        The body is optional. TODO: confirm axum 0.8's `Option<Json<_>>` behaviour: no `Content-Type` means no
+        body, but a non-JSON `Content-Type` is probably still a 415.
+      parameters:
+        - $ref: "#/components/parameters/WorkflowId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookCall" }
+      responses:
+        "201":
+          description: The run, just started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404":
+          description: "`kind: notFound`: no such workflow, or the workflow has no webhook trigger"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`kind: conflict`: the webhook trigger is turned off"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: List runs, all of them or those of a ticket or a pull request
+      description: |
+        Newest first: the latest 100 runs (`RUNS_SHOWN`), plus every run still `running`, `waiting` or
+        `interrupted`, however old. A run in a list has an empty `findings` array but a filled-in
+        `findingCount`. Give `ticket` or `pr`, not both. With neither, the list covers every run.
+      parameters:
+        - name: ticket
+          in: query
+          required: false
+          schema: { type: string, examples: ["SIS-244"] }
+          description: A Jira ticket key
+        - name: pr
+          in: query
+          required: false
+          schema: { type: string, examples: ["owner/name#412"] }
+          description: |
+            A pull request's key, URL-encoded (`owner%2Fname%23412`). On github.com it is `owner/name#412`;
+            elsewhere it is `<host>/<path>#412`. It is compared in lower case.
+      responses:
+        "200":
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Run" }
+        "400":
+          description: Both `ticket` and `pr` were given. The body is `{error}` only.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [runs]
+      operationId: startRun
+      summary: Start a workflow on a ticket, a pull request or a folder
+      description: |
+        `folder` becomes the agents' working directory. It must be an absolute path on this computer to the top
+        of a git working tree (it must hold a `.git` folder or file). The path is resolved first, and a network
+        share is refused. A run works on a ticket, a pull request, or neither, never on both. A pull request
+        needs a workflow offered for pull requests. A workflow that runs requests (`forRequests`) needs a
+        non-empty `request`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartRun" }
+      responses:
+        "201":
+          description: The run, just started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/runs/{id}/show:
+    post:
+      tags: [runs]
+      operationId: showRun
+      summary: Bring Sprocket's window up on a run
+      description: Used by Tracket's "Open run". Takes no body.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/runs/{id}/cancel:
+    post:
+      tags: [runs]
+      operationId: cancelRun
+      summary: Cancel a run
+      description: |
+        Takes no body: who cancelled comes in `?by=`. A run can be cancelled while it is `running` or `waiting`.
+        An `interrupted` or `failed` run can be cancelled too, so that it is closed. Any other state is a 409.
+        The runs that its launch steps started are cancelled with it.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+        - $ref: "#/components/parameters/By"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/runs/{id}/notes:
+    post:
+      tags: [runs]
+      operationId: postNote
+      summary: Post a note on a run's board
+      description: |
+        Gets a 409 when the run's workflow has no board. The note may be for everyone or for one step or agent
+        type (`to`; `everyone` or blank means everyone). The body is trimmed; an empty body or one over 4000
+        characters is a 400.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewNote" }
+      responses:
+        "201":
+          description: The note as posted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/runs/{id}/findings:
+    get:
+      tags: [findings]
+      operationId: listRunFindings
+      summary: Get a run's findings
+      description: |
+        The same findings as the run's own view, for a caller that only wants them. They are listed oldest
+        first. Reports with the same title at the same place count as one finding, at the highest severity any
+        finder gave it. A step that was done again keeps only its latest job's findings.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The findings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [findings]
+                properties:
+                  findings:
+                    type: array
+                    items: { $ref: "#/components/schemas/Finding" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/jobs/{id}/retry:
+    post:
+      tags: [jobs]
+      operationId: retryJob
+      summary: Retry a failed or interrupted step
+      description: |
+        The job must be `failed`, `interrupted` or `rejected`, must not be superseded, and its run must be
+        `failed` or `interrupted`. Anything else is a 409. An agent resumes its session when it has one. Takes
+        no body.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/jobs/{id}/stop:
+    post:
+      tags: [jobs]
+      operationId: stopJob
+      summary: Stop one agent while it works
+      description: |
+        Only works for an `agent`, `action` or `chat` job that is `running` or `waiting`. Anything else is a
+        409; to stop a team member, cancel the run. Who stopped the agent comes in `?by=`. Takes no body.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/By"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/jobs/{id}/say:
+    post:
+      tags: [jobs]
+      operationId: sayToJob
+      summary: Send a message to a step's agent
+      description: |
+        See ADR 0004. A working agent reads the message at its next turn. An agent that has ended gets it as a
+        chat on its session. The run never waits for it. 400 (`kind: invalid`): an empty text, a text over 20000
+        characters, a job that doesn't run an agent, or a pull request's run (ask a question there instead).
+        409: the agent host isn't running, the step's agent never started, or the session is over (for a job
+        that isn't the step's own agent).
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Say" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/jobs/{id}/transcript:
+    get:
+      tags: [jobs]
+      operationId: getJobTranscript
+      summary: Read the conversation with a step's agent
+      description: |
+        The step's conversation, with its chats joined in the order they came. If `id` is a chat, the step it
+        belongs to is read instead. Lines are numbered from 1 over the whole conversation. Pass `after` to get
+        only the lines that came since.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: after
+          in: query
+          required: false
+          schema: { type: integer, format: int64, default: 0 }
+          description: The last `seq` the caller already has
+      responses:
+        "200":
+          description: The transcript
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transcript" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/questions:
+    post:
+      tags: [questions]
+      operationId: askQuestion
+      summary: Ask an agent a quick read-only question
+      description: |
+        Starts an agent session outside any run. The agent uses its agent type's model and instructions, but it
+        can only read (`Read`, `Grep`, `Glob`) and only in its folder, with no MCP server. The answer is 201
+        with the question still `running`; poll `GET /v1/questions/{id}` for the answer. With `fromJob`, the
+        session continues a fork of that job's session, in that job's run's folder.
+
+        Without `fromJob`, `folder` goes through the same check as a run's folder: an absolute path to the top
+        of a git working tree on this computer. A question is about a ticket or a pull request, never both. An
+        empty `question` is replaced by a default one ("Explain what this is about…").
+
+        Limits from `engine/questions.rs`: `question` is at most 4000 characters and `context` at most 20000
+        (400 beyond that). At most 4 questions are answered at once; a 5th gets 409 `kind: busy` and is not
+        queued. One question is capped at 30 turns, $2 and 10 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewQuestion" }
+      responses:
+        "201":
+          description: The question, still being answered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404":
+          description: "`kind: notFound`: no such agent type, or no such job for `fromJob`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: |
+            `kind: conflict`: the agent host isn't ready, or the `fromJob` agent never started. `kind: busy`:
+            4 questions are already being answered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/questions/{id}:
+    get:
+      tags: [questions]
+      operationId: getQuestion
+      summary: Get a question and its answers so far
+      parameters:
+        - $ref: "#/components/parameters/QuestionId"
+      responses:
+        "200":
+          description: The question
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/questions/{id}/follow-ups:
+    post:
+      tags: [questions]
+      operationId: askFollowUp
+      summary: Ask another question in the same session
+      description: |
+        Only once the last turn is answered or stopped. While the agent is still answering, the call gets a
+        409. The answer is 200, not 201, with the question running again.
+      parameters:
+        - $ref: "#/components/parameters/QuestionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FollowUp" }
+      responses:
+        "200":
+          description: The question, with the new turn being answered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "400": { $ref: "#/components/responses/AppInvalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/questions/{id}/cancel:
+    post:
+      tags: [questions]
+      operationId: cancelQuestion
+      summary: Stop the agent answering a question
+      description: Takes no body. A question that isn't running is left as it is, and the call still answers 200.
+      parameters:
+        - $ref: "#/components/parameters/QuestionId"
+      responses:
+        "200":
+          description: The question after stopping
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/tickets:
+    get:
+      tags: [tickets]
+      operationId: listTickets
+      summary: Each ticket's latest run, summarised
+      description: |
+        The latest run started from outside for each ticket that has one, newest first, at most 500. The runs
+        that its launch steps started count as part of it, so a decision or a failure further down the chain
+        shows on the ticket.
+      responses:
+        "200":
+          description: The tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tickets]
+                properties:
+                  tickets:
+                    type: array
+                    items: { $ref: "#/components/schemas/TicketSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/approvals:
+    get:
+      tags: [approvals]
+      operationId: listPendingApprovals
+      summary: Every pending approval of every run
+      description: Oldest first, each with its run, workflow, step and ticket or pull request.
+      responses:
+        "200":
+          description: The pending approvals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvals]
+                properties:
+                  approvals:
+                    type: array
+                    items: { $ref: "#/components/schemas/PendingApproval" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/approvals/{id}:
+    post:
+      tags: [approvals]
+      operationId: decideApproval
+      summary: Approve or reject a gate or a tool ask
+      description: |
+        Without `undoSeconds`, the decision applies at once and the response is `{ok, rule}`. `rule` is the
+        rule remembered by `scope: always`, or null.
+
+        With `undoSeconds` (1 to 30), the decision is held: the approval stays pending and shows `held`, and
+        Sprocket applies the decision when the time is up unless `POST /v1/approvals/{id}/undo` takes it back.
+        The response is then `{ok, held}`. With `scope: always`, the rule is remembered only when the held
+        decision is applied.
+
+        `scope: always` works only for an approved tool ask: `always` with `reject`, or on a gate, is a 400.
+        `rule` is null when the ask is too open to remember (such as a Bash command with no words), or when the
+        run is on a pull request, where nothing is remembered.
+
+        An id that matches no pending approval is a 409, not a 404: "already decided, or has expired". With
+        `scope: always` the rule lookup runs first, so an unknown id gives a 400 instead. Also a 409: a decision
+        is already held (undo it first), or the gate's run is no longer active.
+      parameters:
+        - $ref: "#/components/parameters/ApprovalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Decision" }
+      responses:
+        "200":
+          description: Decided, or held
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/DecisionApplied"
+                  - $ref: "#/components/schemas/DecisionHeld"
+        "400":
+          description: |
+            `decision` isn't `approve` or `reject`, or `scope` isn't `once` or `always` (body `{error}` only).
+            Also `kind: invalid` from the engine: `always` on a rejection, on a gate or on an unknown id, or
+            `undoSeconds` over 30.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404":
+          description: "`kind: notFound`: a gate whose job is gone (rare)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/approvals/{id}/undo:
+    post:
+      tags: [approvals]
+      operationId: undoDecision
+      summary: Take back a held decision
+      description: |
+        Only before its time is up. Gets a 409 once the decision has been applied, when nothing was held, or
+        when no approval has that id. A hold does not survive closing Sprocket: the approval asks again. Takes
+        no body; who undid it comes in `?by=`.
+      parameters:
+        - $ref: "#/components/parameters/ApprovalId"
+        - $ref: "#/components/parameters/By"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/approval-rules:
+    get:
+      tags: [approvals]
+      operationId: listApprovalRules
+      summary: List what "always allow" remembered
+      responses:
+        "200":
+          description: The rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules]
+                properties:
+                  rules:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApprovalRule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/approval-rules/{id}:
+    delete:
+      tags: [approvals]
+      operationId: removeApprovalRule
+      summary: Remove a rule, so the same ask needs a decision again
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+          description: The rule's id. A value that isn't a number is a plain-text 400.
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /v1/events:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Server-sent events of what changed
+      description: |
+        A `text/event-stream`. The first event is `snapshot`, with every pending approval and every run's
+        state. After that, each connection is sent the difference since the last picture it got, so a slow
+        reader sees the latest state, never a stale one. A short burst (an approval created and decided between
+        two looks) may produce no event. Keep-alive comments are sent at axum's default interval.
+
+        | event | `data` (JSON) |
+        |---|---|
+        | `snapshot` | `EventSnapshot` |
+        | `approval.created` | `PendingApproval` |
+        | `approval.changed` | `PendingApproval` (a decision was held, or taken back) |
+        | `approval.decided` | `ApprovalDecidedEvent` |
+        | `run.changed` | `RunState` |
+        | `job.said` | `JobSaidEvent`: a hint without text; read `GET /v1/jobs/{id}/transcript?after=`. At most one a second, plus one more when the agent stops. |
+
+        The stream is behind the bearer token, so a browser's `EventSource` (which can't send headers) can't
+        use it.
+      responses:
+        "200":
+          description: The event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE frames (`event:` and `data:` lines); see the table above for each event's data
+              x-event-data:
+                snapshot: { $ref: "#/components/schemas/EventSnapshot" }
+                approval.created: { $ref: "#/components/schemas/PendingApproval" }
+                approval.changed: { $ref: "#/components/schemas/PendingApproval" }
+                approval.decided: { $ref: "#/components/schemas/ApprovalDecidedEvent" }
+                run.changed: { $ref: "#/components/schemas/RunState" }
+                job.said: { $ref: "#/components/schemas/JobSaidEvent" }
+              examples:
+                snapshot:
+                  value: |
+                    event: snapshot
+                    data: {"approvals":[],"runs":[{"id":"r1","number":3,"workflowId":"review-pr","state":"running","ticketKey":"","prKey":"owner/name#412"}]}
+
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+      description: |
+        64 hex characters, from the system keychain (service `sprocket`, user `api-token`). It is compared in
+        constant time. The header must be exactly `Bearer <token>`; the prefix is case-sensitive.
+
+  parameters:
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: A run's id
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: A job's id (one step's attempt in a run)
+    QuestionId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: A question's id
+    ApprovalId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: An approval's id
+    WorkflowId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: A workflow's id
+    By:
+      name: by
+      in: query
+      required: false
+      schema: { type: string, default: Tracket }
+      description: Who did it, as the calling app knows them; it goes in the run's activity log
+
+  responses:
+    Ok:
+      description: Done
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Ok" }
+    BadRequest:
+      description: |
+        A query string or path parameter that doesn't parse (plain text, from axum), or a value the handler
+        refuses (`{error}`)
+      content:
+        text/plain:
+          schema: { type: string }
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    AppInvalid:
+      description: "`kind: invalid`: the request makes sense but Sprocket refuses it (the message says why)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or wrong token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Missing or wrong token }
+    Refused:
+      description: The calling app (known by its `User-Agent`) is turned off in Settings › Local API
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "Sprocket is set to refuse LeafDiff: turn it on again in Sprocket's Settings › Local API" }
+    NotFound:
+      description: "`kind: notFound`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: No such run, kind: notFound }
+    Conflict:
+      description: "`kind: conflict` or `busy`: not possible in the current state (the message says why)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedMediaType:
+      description: The body isn't sent as `application/json` (plain text, from axum)
+      content:
+        text/plain:
+          schema: { type: string }
+    Unprocessable:
+      description: |
+        The JSON parses but doesn't fit the type: a missing field, a wrong type, or an unknown field where the
+        type refuses them (plain text, from axum)
+      content:
+        text/plain:
+          schema: { type: string }
+    ServerError:
+      description: "Any other engine error (`kind`: `database`, `io`, `internal`, `keychain`…)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: A message for a person
+        kind:
+          type: string
+          description: |
+            Present on engine errors. Its value sets the status: `notFound` → 404, `invalid` → 400, `busy` and
+            `conflict` → 409, anything else → 500. Errors raised in `api.rs` itself (401, 403, and the
+            handlers' own 400s) have no `kind`.
+          examples: [notFound, invalid, conflict, busy, database, io, internal]
+
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+
+    Health:
+      type: object
+      required: [ok, version, host]
+      properties:
+        ok: { type: boolean, const: true }
+        version:
+          type: string
+          description: Sprocket's version (`CARGO_PKG_VERSION`)
+        host: { $ref: "#/components/schemas/HostState" }
+
+    HostState:
+      description: The agent host's state, tagged by `state`
+      oneOf:
+        - type: object
+          required: [state]
+          properties:
+            state: { const: starting }
+        - type: object
+          required: [state, protocol, sdk, claudeCode]
+          properties:
+            state: { const: ready }
+            protocol: { type: integer, description: The host protocol's version }
+            sdk: { type: string, description: The Agent SDK's version }
+            claudeCode: { type: string, description: Claude Code's version }
+        - type: object
+          required: [state, message]
+          properties:
+            state: { const: failed }
+            message: { type: string }
+        - type: object
+          required: [state]
+          properties:
+            state: { const: stopped }
+
+    WorkflowSummary:
+      type: object
+      required: [id, name, description, forRequests, offerForPullRequests]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        forRequests:
+          type: boolean
+          description: Runs what someone asks in words; `POST /v1/runs` then needs a `request`
+        offerForPullRequests:
+          type: boolean
+          description: Offered on pull requests (LeafDiff)
+
+    TicketRef:
+      type: object
+      required: [key, title, url]
+      properties:
+        key:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]*-[0-9]+$"
+          description: A Jira key like `ABC-123`. Another shape is a 400 when a run is started.
+        title: { type: string }
+        url: { type: string }
+
+    PullRequestRef:
+      type: object
+      additionalProperties: false
+      required: [repo, number, title, url, headSha, baseRef]
+      description: |
+        A pull request on github.com, on GitHub Enterprise, or a merge request on GitLab. Unknown fields are
+        refused (422). `PullRequestRef::check` (`engine/pull_request.rs`) refuses these with a 400: a `host`
+        that isn't a lower-case host name (with an optional port); a `repo` that isn't `owner/name` (GitHub)
+        or 2 to 20 path parts (GitLab); `number` 0; a `headSha` that isn't 40 or 64 hex characters; a
+        `baseRef` that isn't a plain branch name; and a `url` that isn't `https://<host>[/prefix]/<repo>/pull/<n>`
+        (GitHub) or `…/<repo>/-/merge_requests/<n>` (GitLab). TODO: the title checks further down (at most
+        500 characters; hidden characters are probably refused).
+      properties:
+        repo:
+          type: string
+          description: "`owner/name`, or `group/sub/project` on GitLab"
+        number: { type: integer, minimum: 1 }
+        title: { type: string, maxLength: 500 }
+        url: { type: string }
+        headSha:
+          type: string
+          pattern: "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"
+          description: The commit the checkout is at, as a full hash
+        baseRef:
+          type: string
+          description: The branch it merges into, fetched as `origin/<baseRef>` in the checkout
+        host:
+          type: string
+          description: |
+            The host, with its port when it has one (`git.acme.net`, `gitlab.acme.net:8443`), in lower case. Left
+            out for github.com; also left out of responses when none.
+        kind:
+          type: string
+          enum: [github, gitlab]
+          description: GitHub when left out; also left out of responses when none
+
+    StartRun:
+      type: object
+      required: [workflow, folder, startedBy]
+      description: "Unknown fields are ignored (no `deny_unknown_fields`)."
+      properties:
+        workflow:
+          type: string
+          description: The workflow's id
+        ticket:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+          description: The Jira ticket; never together with `pullRequest`
+        pullRequest:
+          oneOf:
+            - $ref: "#/components/schemas/PullRequestRef"
+            - type: "null"
+          description: A pull request instead of a ticket (LeafDiff)
+        folder:
+          type: string
+          description: |
+            An absolute path on this computer to the top of a git working tree: the ticket's worktree (Tracket),
+            the pull request's checkout (LeafDiff), or the repository
+        startedBy: { type: string }
+        request:
+          type: [string, "null"]
+          description: What someone asked for in words; the steps read it as `{{ request }}`. It is trimmed.
+
+    WebhookCall:
+      type: object
+      additionalProperties: false
+      description: Unknown fields are refused (422)
+      properties:
+        request:
+          type: [string, "null"]
+          maxLength: 20000
+          description: What to ask; the trigger's own request when left out. Over 20000 characters is a 400.
+        ticket:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+
+    Run:
+      type: object
+      required: [id, workflowId, workflowName, number, ticket, pullRequest, folder, startedBy, request, state,
+        startedAt, endedAt, steps, board, jobs, approvals, notes, findings, findingCount, costUsd, parentRun]
+      properties:
+        id: { type: string }
+        workflowId: { type: string }
+        workflowName: { type: string }
+        number: { type: integer, description: The run's number in its workflow }
+        ticket:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+          description: Null for a run on a pull request or on a folder alone
+        pullRequest:
+          oneOf:
+            - $ref: "#/components/schemas/PullRequestRef"
+            - type: "null"
+        folder: { type: string }
+        startedBy: { type: string }
+        request: { type: [string, "null"] }
+        state: { $ref: "#/components/schemas/RunStateValue" }
+        startedAt: { type: string }
+        endedAt: { type: [string, "null"] }
+        steps:
+          type: array
+          description: The workflow's steps as the run keeps them
+          items: { $ref: "#/components/schemas/Step" }
+        board: { type: boolean, description: Whether the workflow has a board }
+        jobs:
+          type: array
+          description: Oldest first; a step done twice (retried, or sent back by a rejection) has two jobs
+          items: { $ref: "#/components/schemas/Job" }
+        approvals:
+          type: array
+          description: Only the pending ones
+          items: { $ref: "#/components/schemas/Approval" }
+        notes:
+          type: array
+          description: The run's board, oldest first
+          items: { $ref: "#/components/schemas/Note" }
+        findings:
+          type: array
+          description: Filled in only in a single run's view (`POST /v1/runs`, webhook start); empty in lists
+          items: { $ref: "#/components/schemas/Finding" }
+        findingCount: { type: integer, minimum: 0 }
+        costUsd: { type: number, description: The sum of its jobs' costs }
+        parentRun:
+          type: [string, "null"]
+          description: For a run started by another run's launch step, that run
+
+    RunStateValue:
+      type: string
+      description: |
+        Values from `INSERT INTO runs` (`running`) and `set_run_state` calls. `running` and `waiting` count as
+        active.
+      examples: [running, waiting, passed, failed, interrupted, cancelled]
+
+    Step:
+      type: object
+      description: |
+        A workflow step as the run keeps it (`workflow::Step`). Only the main fields are listed. Nested types
+        (`output`, `action`, `team`, `onItemFailure`) are left open. TODO: describe them.
+      required: [id, kind]
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [agent, approval, action, condition, forEach, parallel, team, launch, switch]
+        agent: { type: [string, "null"] }
+        instructions: { type: [string, "null"] }
+        input: { type: [string, "null"] }
+        onReject: { type: [string, "null"] }
+        output: { type: array, items: { type: object } }
+        findings: { type: boolean }
+        action: { type: ["object", "null"] }
+        if: { type: [string, "null"] }
+        then: { type: array, items: { $ref: "#/components/schemas/Step" } }
+        else: { type: array, items: { $ref: "#/components/schemas/Step" } }
+        forEach: { type: [string, "null"] }
+        as: { type: [string, "null"] }
+        parallel: { type: integer }
+        onItemFailure: {}
+        steps: { type: array, items: { $ref: "#/components/schemas/Step" } }
+        branches:
+          type: array
+          items: { type: array, items: { $ref: "#/components/schemas/Step" } }
+        team: { type: ["object", "null"] }
+        launch: { type: [string, "null"] }
+        ticket: { type: [string, "null"] }
+        switch: { type: [string, "null"] }
+        cases: { type: array, items: { type: string } }
+
+    Job:
+      type: object
+      required: [id, stepId, kind, state, attempt, output, error, costUsd, startedAt, endedAt, hasSession, scope,
+        superseded, data, parentJob, question, launchedRun, log]
+      properties:
+        id: { type: string }
+        stepId: { type: string }
+        kind:
+          type: string
+          description: The step's kind, or `ask` or `chat`. TODO list every value.
+        state:
+          type: string
+          description: |
+            Values set in `engine/`: `queued`, `preparing`, `running`, `waiting`, `done`, `failed`, `rejected`,
+            `interrupted` and `stopped`. TODO: check the state a job is inserted with (`INSERT INTO jobs` takes
+            it as a parameter).
+        attempt: { type: integer }
+        output: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+        costUsd: { type: [number, "null"] }
+        startedAt: { type: [string, "null"] }
+        endedAt: { type: [string, "null"] }
+        hasSession: { type: boolean, description: "Has an agent session, which a retry resumes" }
+        scope:
+          type: string
+          description: "Where it ran: `\"\"` for the workflow itself, `each[2]/` for the third item of loop `each`"
+        superseded: { type: boolean, description: Redone since; kept for the history only }
+        data: { description: The JSON output of a step that asked for one; a loop's items }
+        parentJob: { type: [string, "null"], description: "For an ask, the job that asked" }
+        question: { type: [string, "null"], description: "For an ask, its question" }
+        launchedRun: { type: [string, "null"], description: "For a launch step, the run it started" }
+        log:
+          type: array
+          description: What happened to the job, oldest first
+          items: { $ref: "#/components/schemas/LogLine" }
+
+    LogLine:
+      type: object
+      required: [at, what, detail]
+      properties:
+        at: { type: string }
+        what: { type: string }
+        detail: { type: [string, "null"] }
+
+    Held:
+      type: object
+      required: [decision, by, until]
+      description: A decision taken but not applied yet; it applies when `until` has passed unless someone undoes it
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        by: { type: string }
+        until: { type: string }
+
+    Approval:
+      type: object
+      required: [id, kind, jobId, summary, toolName, input, createdAt, held]
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [gate, tool]
+          description: "`gate`: an approval step (or a team stopped at a limit); `tool`: an agent asking before a tool call"
+        jobId: { type: [string, "null"] }
+        summary: { type: string }
+        toolName: { type: [string, "null"] }
+        input: { description: "The tool's input, for a tool ask" }
+        createdAt: { type: string }
+        held:
+          oneOf:
+            - $ref: "#/components/schemas/Held"
+            - type: "null"
+
+    PendingApproval:
+      description: An approval, with what a list outside its run needs to place it
+      allOf:
+        - $ref: "#/components/schemas/Approval"
+        - type: object
+          required: [runId, runNumber, workflowId, workflowName, stepId, ticketKey, prKey, runState]
+          properties:
+            runId: { type: string }
+            runNumber: { type: integer }
+            workflowId: { type: string }
+            workflowName: { type: string }
+            stepId:
+              type: [string, "null"]
+              description: The step the approval is for, as the workflow names it
+            ticketKey:
+              type: string
+              description: Empty for a run on a pull request or a folder
+            prKey:
+              type: [string, "null"]
+              description: The pull request's key, `owner/name#412`
+            runState: { $ref: "#/components/schemas/RunStateValue" }
+
+    Decision:
+      type: object
+      required: [decision]
+      description: Unknown fields are ignored
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        reason:
+          type: [string, "null"]
+          description: Sent to the agent with a tool answer. A rejected gate sends the step back with it as feedback.
+        by:
+          type: [string, "null"]
+          default: Tracket
+          description: Who decided
+        scope:
+          type: [string, "null"]
+          enum: [once, always, null]
+          default: once
+          description: "`always` also remembers an approved tool ask as a rule for that step of that workflow"
+        undoSeconds:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 30
+          description: Hold the decision this long so it can be undone. 0 or left out decides at once; over 30 is a 400.
+
+    DecisionApplied:
+      type: object
+      required: [ok, rule]
+      properties:
+        ok: { type: boolean, const: true }
+        rule:
+          oneOf:
+            - $ref: "#/components/schemas/ApprovalRule"
+            - type: "null"
+          description: "The rule remembered by `scope: always`; null when nothing was remembered"
+
+    DecisionHeld:
+      type: object
+      required: [ok, held]
+      properties:
+        ok: { type: boolean, const: true }
+        held: { $ref: "#/components/schemas/Held" }
+
+    ApprovalRule:
+      type: object
+      required: [id, workflowId, stepId, toolName, pattern, createdBy, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        workflowId: { type: string }
+        stepId: { type: string }
+        toolName: { type: string }
+        pattern:
+          type: string
+          description: "Bash: the command's first two words and `*`; other tools: exactly that input"
+        createdBy: { type: string }
+        createdAt: { type: string }
+
+    NewNote:
+      type: object
+      required: [body]
+      description: Unknown fields are ignored
+      properties:
+        body: { type: string, maxLength: 4000, description: Trimmed; must not be empty }
+        to:
+          type: [string, "null"]
+          description: A step or an agent type it is for; everyone when left out
+        by:
+          type: [string, "null"]
+          default: Tracket
+          description: Who wrote it
+
+    Note:
+      type: object
+      required: [id, at, author, agent, jobId, to, body]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string }
+        author:
+          type: string
+          description: The step that posted it (`fix (each 2)`), or the person
+        agent: { type: [string, "null"], description: "The agent type, for a note an agent posted" }
+        jobId: { type: [string, "null"] }
+        to: { type: [string, "null"] }
+        body: { type: string }
+
+    Severity:
+      type: string
+      enum: [low, medium, high]
+
+    Finding:
+      type: object
+      required: [id, severity, title, file, line, endLine, body, suggestion, foundBy, jobIds, headSha, at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The first report's id
+        severity: { $ref: "#/components/schemas/Severity" }
+        title: { type: string }
+        file:
+          type: [string, "null"]
+          description: A path in the run's folder, with `/`; null for the change as a whole
+        line: { type: [integer, "null"], minimum: 0 }
+        endLine: { type: [integer, "null"], minimum: 0 }
+        body: { type: string }
+        suggestion:
+          type: [string, "null"]
+          description: The code that should replace those lines
+        foundBy:
+          type: array
+          items: { type: string }
+          description: The agent types that found it (or the steps, for an agent step without a type), first finder first
+        jobIds:
+          type: array
+          items: { type: string }
+        headSha:
+          type: [string, "null"]
+          description: On a run on a pull request, the head commit the finding was made at
+        at: { type: string }
+
+    Say:
+      type: object
+      required: [text]
+      description: Unknown fields are ignored
+      properties:
+        text: { type: string, maxLength: 20000 }
+        by:
+          type: [string, "null"]
+          default: Tracket
+          description: Who wrote it, as the app knows them
+
+    Transcript:
+      type: object
+      required: [jobId, runId, lines, working]
+      properties:
+        jobId:
+          type: string
+          description: The step's own job, also when the job asked for was one of its chats
+        runId: { type: string }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/TranscriptLine" }
+        working:
+          type: string
+          enum: [working, waiting, idle]
+          description: "`waiting`: for a decision on a tool ask; the agent reads nothing until it is made"
+
+    TranscriptLine:
+      type: object
+      required: [seq, at, role, text]
+      properties:
+        seq:
+          type: integer
+          format: int64
+          description: Counts from 1 over the whole conversation and only grows
+        at: { type: [string, "null"] }
+        role:
+          type: string
+          enum: [agent, tool, you]
+          description: "`tool` is one line such as `Bash · git diff`; `you` is what a person wrote"
+        text: { type: string }
+
+    NewQuestion:
+      type: object
+      additionalProperties: false
+      required: [agentType, question]
+      description: Unknown fields are refused (422)
+      properties:
+        agentType:
+          type: string
+          description: A shared agent type; its model and instructions are used, not its tools or policy
+        folder:
+          type: [string, "null"]
+          description: |
+            The folder to read: an absolute path to the top of a git working tree, checked like a run's folder.
+            Needed without `fromJob` (a missing folder is a 400); ignored with it, as the job's run's folder is used.
+        context:
+          type: string
+          default: ""
+          maxLength: 20000
+          description: "What the question is about: a finding, a comment, a diff hunk, a file"
+        question:
+          type: string
+          maxLength: 4000
+          description: Trimmed; an empty question is replaced by a default one
+        pullRequest:
+          oneOf:
+            - $ref: "#/components/schemas/PullRequestRef"
+            - type: "null"
+        ticket:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+        fromJob:
+          type: [string, "null"]
+          description: A run's agent job; the question continues a fork of its session
+        askedBy: { type: [string, "null"] }
+
+    FollowUp:
+      type: object
+      additionalProperties: false
+      required: [question]
+      description: Unknown fields are refused (422)
+      properties:
+        question: { type: string, maxLength: 4000 }
+
+    QuestionTurn:
+      type: object
+      required: [question, answer, at]
+      properties:
+        question: { type: string }
+        answer:
+          type: [string, "null"]
+          description: Grows while the agent works; its final answer once the turn is done
+        at: { type: string }
+
+    Question:
+      type: object
+      required: [id, agentType, state, turns, costUsd, error, folder, pullRequest, ticketKey, fromJob, askedBy, createdAt]
+      properties:
+        id: { type: string }
+        agentType: { type: string }
+        state:
+          type: string
+          enum: [running, done, failed, stopped, interrupted]
+          description: "`done`: its last turn is answered"
+        turns:
+          type: array
+          items: { $ref: "#/components/schemas/QuestionTurn" }
+        costUsd: { type: number }
+        error: { type: [string, "null"] }
+        folder: { type: string }
+        pullRequest:
+          oneOf:
+            - $ref: "#/components/schemas/PullRequestRef"
+            - type: "null"
+        ticketKey: { type: [string, "null"] }
+        fromJob: { type: [string, "null"] }
+        askedBy: { type: string }
+        createdAt: { type: string }
+
+    TicketSummary:
+      type: object
+      required: [ticketKey, runId, number, workflowName, state, startedAt, approvalId, approvalKind, approvalSummary,
+        failedJobId, working]
+      properties:
+        ticketKey: { type: string }
+        runId: { type: string }
+        number: { type: integer }
+        workflowName: { type: string }
+        state: { $ref: "#/components/schemas/RunStateValue" }
+        startedAt: { type: string }
+        approvalId:
+          type: [string, "null"]
+          description: The oldest decision waiting, if any; approving it is what moves the run on
+        approvalKind:
+          type: [string, "null"]
+          enum: [gate, tool, null]
+        approvalSummary: { type: [string, "null"] }
+        failedJobId:
+          type: [string, "null"]
+          description: The step that failed or was interrupted, to retry it
+        working:
+          type: integer
+          minimum: 0
+          description: How many of its jobs are working now
+
+    RunState:
+      type: object
+      required: [id, number, workflowId, state, ticketKey, prKey]
+      description: A run in the event stream
+      properties:
+        id: { type: string }
+        number: { type: integer }
+        workflowId: { type: string }
+        state: { $ref: "#/components/schemas/RunStateValue" }
+        ticketKey: { type: string, description: Empty when the run has no ticket }
+        prKey: { type: [string, "null"] }
+
+    EventSnapshot:
+      type: object
+      required: [approvals, runs]
+      description: "`data` of the `snapshot` event"
+      properties:
+        approvals:
+          type: array
+          items: { $ref: "#/components/schemas/PendingApproval" }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/RunState" }
+
+    ApprovalDecidedEvent:
+      type: object
+      required: [id, runId, state]
+      description: "`data` of the `approval.decided` event"
+      properties:
+        id: { type: string }
+        runId: { type: string }
+        state:
+          type: string
+          enum: [approved, rejected, expired]
+
+    JobSaidEvent:
+      type: object
+      required: [jobId, runId]
+      description: "`data` of the `job.said` event: something new in the agent's conversation (no text)"
+      properties:
+        jobId: { type: string }
+        runId: { type: string }
