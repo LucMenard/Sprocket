@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "running",
+  "type": "lifecycle",
+  "quality": "showcase",
+  "startedAt": "2026-12-09T15:20:01.033Z",
+  "specification": {
+    "path": "C:\\dev\\ControlTower\\sprocket\\.archify\\lifecycle-run-state-20261209-120000\\candidate.json",
+    "sha256": "2725bdd0a19cff1bd34033a337e62dca239298b4fe6b5a93b331ffab4d3f05a4",
+    "bytes": 3675
+  },
+  "artifact": {
+    "path": "C:\\dev\\ControlTower\\sprocket\\.archify\\lifecycle-run-state-20261209-120000\\sprocket-run-state.html"
+  },
+  "stages": {},
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [],
+  "evidence": {
+    "receipt": "C:\\dev\\ControlTower\\sprocket\\.archify\\lifecycle-run-state-20261209-120000\\sprocket-run-state.finalize.json",
+    "summaryReceipt": "C:\\dev\\ControlTower\\sprocket\\.archify\\lifecycle-run-state-20261209-120000\\sprocket-run-state.finalize-summary.json"
+  },
+  "visualReview": "not-requested"
+}
